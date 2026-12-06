@@ -48,6 +48,93 @@ class Particle:
         pygame.draw.rect(screen, self.color, rect)
 
 
+class BombExplosion:
+    """A short, world-anchored screen-clearing blast (visual only)."""
+
+    duration = 1.15
+
+    def __init__(self, x, y, radius):
+        self.x, self.y = float(x), float(y)
+        self.radius = radius
+        self.lifetime = self.duration
+        # Keep the shape stable between frames; drawing must not consume game RNG.
+        self.puffs = [(random.uniform(0, math.tau), random.uniform(.35, 1),
+                       random.uniform(.7, 1.3)) for _ in range(27)]
+        self.rays = [(random.uniform(0, math.tau), random.uniform(.65, 1.0))
+                     for _ in range(36)]
+
+    def update(self, dt):
+        self.lifetime -= dt
+
+    def detail_counts(self, density, budget):
+        """Scale decorative shapes separately from the ordinary particle pool."""
+        if density <= 0 or budget <= 0:
+            return 0, 0
+        detail = min(1.0, budget / 1200) * min(3.0, density) / 2
+        return min(len(self.puffs), max(1, round(18 * detail))), min(
+            len(self.rays), max(1, round(24 * detail)))
+
+    def draw(self, screen, camera, density=2, budget=2400):
+        if self.lifetime <= 0 or density <= 0:
+            return
+        puff_count, ray_count = self.detail_counts(density, budget)
+        age = self.duration - self.lifetime
+        sx, sy = camera.apply(self.x, self.y)
+        center = (round(sx), round(sy))
+        # Allocate at viewport size, not blast size: even an off-screen origin
+        # cannot create an enormous temporary surface.
+        overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+
+        # Two fast expanding rings make the screen-wide reach of the bomb clear.
+        wave = min(1.0, age / .68)
+        radius = max(1, round(self.radius * (1 - (1 - wave) ** 2)))
+        fade = max(0, 1 - age / .82)
+        if fade > 0:
+            pygame.draw.circle(overlay, (255, 95, 20, round(80 * fade)), center,
+                               radius, max(1, round(22 * fade)))
+            pygame.draw.circle(overlay, (255, 224, 150, round(220 * fade)), center,
+                               radius, max(1, round(5 * fade)))
+            if radius > 28:
+                pygame.draw.circle(overlay, (255, 150, 45, round(125 * fade)), center,
+                                   max(1, radius - 24), 2)
+
+        # The fireball blooms quickly, then cools into drifting smoke.
+        bloom = min(1, age / .16)
+        fire_fade = max(0, 1 - age / .66)
+        smoke_fade = min(1, age / .15) * max(0, 1 - age / self.duration)
+        spread = 22 + min(age / .7, 1) * 115
+        for angle, distance, scale in self.puffs[:puff_count]:
+            px = round(sx + math.cos(angle) * spread * distance)
+            py = round(sy + math.sin(angle) * spread * distance)
+            puff_radius = max(1, round((18 + 25 * bloom + age * 14) * scale))
+            pygame.draw.circle(overlay, (55, 39, 37, round(125 * smoke_fade)),
+                               (px, py), puff_radius)
+            if fire_fade > 0:
+                pygame.draw.circle(overlay, (255, 78 + round(70 * fire_fade), 12,
+                                             round(210 * fire_fade)),
+                                   (px, py), max(1, round(puff_radius * .68)))
+        if fire_fade > 0:
+            core = max(1, round((25 + 70 * bloom) * (.45 + .55 * fire_fade)))
+            pygame.draw.circle(overlay, (255, 115, 15, round(210 * fire_fade)), center, core)
+            pygame.draw.circle(overlay, (255, 220, 95, round(240 * fire_fade)), center,
+                               max(1, round(core * .7)))
+            pygame.draw.circle(overlay, (255, 250, 215, round(255 * fire_fade)), center,
+                               max(1, round(core * .38)))
+
+        # Streaks shoot out ahead of the smoke, then fade away.
+        ray_fade = max(0, 1 - age / .55)
+        if ray_fade > 0:
+            for angle, length in self.rays[:ray_count]:
+                inner = 35 + age * 350 * length
+                outer = inner + (35 + 95 * length) * ray_fade
+                direction = (math.cos(angle), math.sin(angle))
+                start = (round(sx + direction[0] * inner), round(sy + direction[1] * inner))
+                end = (round(sx + direction[0] * outer), round(sy + direction[1] * outer))
+                pygame.draw.line(overlay, (255, 200, 95, round(230 * ray_fade)),
+                                 start, end, max(1, round(3 * ray_fade)))
+        screen.blit(overlay, (0, 0))
+
+
 class DamageNumber:
     """Всплывающее число урона"""
 
@@ -147,6 +234,7 @@ class ParticleManager:
 
     def __init__(self):
         self.particles = []
+        self.bomb_explosions = []
         self.damage_numbers = []
         self.messages = []
         self.damage_numbers_enabled = True
@@ -173,6 +261,10 @@ class ParticleManager:
             p.update(dt)
         self.particles = [p for p in self.particles if p.lifetime > 0]
 
+        for explosion in self.bomb_explosions:
+            explosion.update(dt)
+        self.bomb_explosions = [e for e in self.bomb_explosions if e.lifetime > 0]
+
         # Числа урона
         for d in self.damage_numbers:
             d.update(dt)
@@ -184,6 +276,9 @@ class ParticleManager:
         self.messages = [m for m in self.messages if m.lifetime > 0]
 
     def draw(self, screen, camera, font_small, font_normal):
+        for explosion in self.bomb_explosions:
+            explosion.draw(screen, camera, self.density, self.budget)
+
         # Частицы
         for p in self.particles:
             sx, sy = camera.apply(p.x, p.y)
@@ -273,6 +368,18 @@ class ParticleManager:
             lifetime = random.uniform(0.5, 1.0)
             size = random.randint(3, 6)
             self.particles.append(Particle(x, y, vx, vy, GREEN, lifetime, size))
+
+    def spawn_bomb_explosion(self, x, y, camera):
+        """Screen-wide pickup effect; ordinary bomb particles remain reusable."""
+        if self.density <= 0:
+            return
+        sx, sy = camera.apply(x, y)
+        radius = max(math.hypot(sx - cx, sy - cy)
+                     for cx in (0, camera.screen_width)
+                     for cy in (0, camera.screen_height)) + 60
+        self.bomb_explosions.append(BombExplosion(x, y, radius))
+        # Bound the cost if several bombs are collected at once.
+        self.bomb_explosions = self.bomb_explosions[-3:]
 
     def spawn_bomb_particles(self, x, y, count=40):
         """Частицы при взрыве бомбы"""

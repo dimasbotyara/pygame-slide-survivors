@@ -55,6 +55,8 @@ Settings have six tabs, selected with **1–6** (including keypad), **Tab / Shif
 
 Changes apply immediately and are saved locally. Off-screen culling is **view culling**, not 3D occlusion: it skips rendering invisible objects without stopping their simulation. The particle cap bounds effect counts even in crowded battles. Turning off effects can help on slower PCs. FPS limits are targets, not a guarantee of performance.
 
+The bomb explosion responds to **Effects**: particle density and budget scale its fire and sparks; zero density disables the animation. Screen flash and camera shake can be disabled independently without changing the bomb's gameplay.
+
 Notifications use fading cards with lifetime bars and a bounded stack. Biome-entry notifications have been removed completely; the biome name remains above the monochrome radar. The HUD groups kills, enemy count, speed and best combo; ultimate text is fitted to its bar. The minimap sweep uses **game time**, so it stops during pause, upgrade selection and trainer-overlay pauses. Losing focus pauses an active run by default; resume it manually.
 
 ### Low-end PCs and monitor sizes

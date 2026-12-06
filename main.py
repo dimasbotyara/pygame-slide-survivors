@@ -224,6 +224,9 @@ class Game:
             if not self.camera.shake_enabled:
                 self.camera.shake_timer = 0
                 self.camera.shake_offset_x = self.camera.shake_offset_y = 0
+            if not cfg.get('screen_flashes'):
+                self.camera.flash_timer = 0
+                self.camera.flash_alpha = 0
             self.camera.lerp_speed = cfg.get('camera_smoothing')
             self.camera.look_ahead_distance = cfg.get('camera_lookahead')
         if self.particle_manager:
@@ -240,6 +243,7 @@ class Game:
                 pm.messages.clear()
             if pm.density == 0:
                 pm.particles.clear()
+                pm.bomb_explosions.clear()
             del pm.particles[pm.budget:]
 
     # ================================================================
@@ -2433,6 +2437,11 @@ class Game:
                     )
 
             self.player.enemies_killed += killed_count
+            self.particle_manager.spawn_bomb_explosion(
+                self.player.x, self.player.y, self.camera
+            )
+            if self.settings_manager.get("screen_flashes"):
+                self.camera.start_flash((255, 187, 105), duration=0.18)
             self.particle_manager.spawn_bomb_particles(
                 self.player.x, self.player.y
             )
