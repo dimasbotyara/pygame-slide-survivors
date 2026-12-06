@@ -135,6 +135,49 @@ class BombExplosion:
         screen.blit(overlay, (0, 0))
 
 
+class BombSmoke:
+    """Lingering, visual-only smoke anchored where the pickup exploded."""
+
+    # The smoke emerges during the initial fireball, then lingers about five seconds.
+    duration = 5.8
+    surface_size = (440, 360)
+
+    def __init__(self, x, y):
+        self.x, self.y = float(x), float(y)
+        self.lifetime = self.duration
+        self.puffs = [(random.uniform(0, math.tau), random.uniform(.2, 1),
+                       random.uniform(.75, 1.3), random.uniform(-1, 1))
+                      for _ in range(27)]
+
+    def update(self, dt):
+        self.lifetime -= dt
+
+    def draw(self, screen, camera, density=2, budget=2400):
+        if self.lifetime <= 0 or density <= 0 or budget <= 0:
+            return
+        age = self.duration - self.lifetime
+        sx, sy = camera.apply(self.x, self.y)
+        rect = pygame.Rect(0, 0, *self.surface_size)
+        rect.center = (round(sx), round(sy))
+        if not rect.colliderect(screen.get_rect()):
+            return
+        detail = min(1.0, budget / 1200) * min(3.0, density) / 2
+        count = min(len(self.puffs), max(1, round(18 * detail)))
+        # Gently drift upward and dissipate without hiding the player or HUD.
+        fade = min(1.0, age / .5, self.lifetime / 1.8)
+        surface = pygame.Surface(self.surface_size, pygame.SRCALPHA)
+        cx, cy = self.surface_size[0] // 2, self.surface_size[1] // 2
+        spread = 65 + 12 * min(age, 4)
+        for angle, distance, scale, drift in self.puffs[:count]:
+            px = round(cx + math.cos(angle) * distance * spread + drift * age * 3)
+            py = round(cy + math.sin(angle) * distance * spread * .65 - age * 5)
+            radius = round((28 + min(age, 4) * 3) * scale)
+            pygame.draw.circle(surface, (62, 58, 55, round(85 * fade)), (px, py), radius)
+            pygame.draw.circle(surface, (91, 83, 75, round(45 * fade)),
+                               (px - radius // 5, py - radius // 5), max(1, radius * 2 // 3))
+        screen.blit(surface, rect)
+
+
 class DamageNumber:
     """Всплывающее число урона"""
 
@@ -235,6 +278,7 @@ class ParticleManager:
     def __init__(self):
         self.particles = []
         self.bomb_explosions = []
+        self.bomb_smoke = []
         self.damage_numbers = []
         self.messages = []
         self.damage_numbers_enabled = True
@@ -265,6 +309,10 @@ class ParticleManager:
             explosion.update(dt)
         self.bomb_explosions = [e for e in self.bomb_explosions if e.lifetime > 0]
 
+        for smoke in self.bomb_smoke:
+            smoke.update(dt)
+        self.bomb_smoke = [s for s in self.bomb_smoke if s.lifetime > 0]
+
         # Числа урона
         for d in self.damage_numbers:
             d.update(dt)
@@ -276,6 +324,8 @@ class ParticleManager:
         self.messages = [m for m in self.messages if m.lifetime > 0]
 
     def draw(self, screen, camera, font_small, font_normal):
+        for smoke in self.bomb_smoke:
+            smoke.draw(screen, camera, self.density, self.budget)
         for explosion in self.bomb_explosions:
             explosion.draw(screen, camera, self.density, self.budget)
 
@@ -380,6 +430,8 @@ class ParticleManager:
         self.bomb_explosions.append(BombExplosion(x, y, radius))
         # Bound the cost if several bombs are collected at once.
         self.bomb_explosions = self.bomb_explosions[-3:]
+        self.bomb_smoke.append(BombSmoke(x, y))
+        self.bomb_smoke = self.bomb_smoke[-3:]
 
     def spawn_bomb_particles(self, x, y, count=40):
         """Частицы при взрыве бомбы"""
