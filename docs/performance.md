@@ -6,6 +6,29 @@ HP Pavilion, Core 2 Duo, i7-7700 or either NVIDIA GPU**, and do not predict thei
 in-game FPS. Real display scaling, drivers, combat effects and other processes
 add work that the benchmark does not model.
 
+## FPS and game speed audit
+
+Both the normal loop (`main.py`) and trainer loop (`cheat_launcher.py`) use
+elapsed frame time (`dt`) and cap it at 0.05 seconds. Ordinary walking, the
+survival clock, many timers and continuous aura damage use `dt`: changing the
+FPS limit does not directly multiply their speed when frames take at most 50 ms.
+A focused automated simulation in `tests/test_fps_timing.py` confirms identical
+steady walking and ultimate cooldown after one simulated second at 30, 60, 120
+and 240 FPS; it does not establish full combat equivalence.
+
+The cap deliberately discards elapsed time beyond 50 ms per frame. For example,
+at a sustained 10 FPS, each 100 ms frame advances the simulation by only 50 ms:
+the game clock and movement run at about half real time. Long stalls lose time
+in the same way. The trainer additionally has a deliberate time-scale control.
+
+Even above 20 FPS, the game is not perfectly frame-rate-independent. Timed
+attacks such as fists reset their cooldown when a frame crosses zero, discarding
+any overshoot; collisions and Euler movement are sampled per frame. Some visual
+particle chances are rolled per frame, and damage numbers slow their ascent by a
+fixed factor per update. These can cause differences at different FPS. The audit
+does not change timing or combat balance; making all gameplay deterministic would
+require a separate fixed-step or time-based mechanics pass and regression testing.
+
 ## What profiling found
 
 A fixed-seed camera path (100 frames, +24/+3 world units per frame) originally

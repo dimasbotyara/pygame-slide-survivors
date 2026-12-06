@@ -244,6 +244,7 @@ class Game:
             if pm.density == 0:
                 pm.particles.clear()
                 pm.bomb_explosions.clear()
+                pm.bomb_smoke.clear()
             del pm.particles[pm.budget:]
 
     # ================================================================

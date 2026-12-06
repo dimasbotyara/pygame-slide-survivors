@@ -12,7 +12,7 @@ import pygame
 from camera import Camera
 from enemies import Boss, Enemy
 from main import Game
-from particles import BombExplosion, ParticleManager
+from particles import BombExplosion, BombSmoke, ParticleManager
 
 
 class BombEffectTests(unittest.TestCase):
@@ -64,10 +64,12 @@ class BombEffectTests(unittest.TestCase):
         for _ in range(5):
             game.apply_item_effect('bomb')
         self.assertEqual(len(pm.bomb_explosions), 3)
+        self.assertEqual(len(pm.bomb_smoke), 3)
         game.settings_manager.settings.update(particle_density=0, screen_flashes=False,
                                                screen_shake=False)
         game.apply_runtime_settings()
         self.assertFalse(pm.bomb_explosions)
+        self.assertFalse(pm.bomb_smoke)
         game.camera.flash_timer = 0
         game.apply_item_effect('bomb')
         self.assertFalse(pm.bomb_explosions)
@@ -118,6 +120,44 @@ class BombEffectTests(unittest.TestCase):
         game.apply_runtime_settings()
         self.assertEqual(game.camera.flash_timer, 0)
         self.assertEqual(game.camera.flash_alpha, 0)
+
+    def test_smoke_lingers_fades_and_is_world_anchored(self):
+        pm = ParticleManager()
+        camera = Camera(440, 360)
+        pm.spawn_bomb_explosion(220, 180, camera)
+        smoke, = pm.bomb_smoke
+        pm.update(2.0)
+        self.assertFalse(pm.bomb_explosions)
+        self.assertEqual(pm.bomb_smoke, [smoke])
+        first = pygame.Surface((440, 360))
+        first.fill((120, 120, 120))
+        smoke.draw(first, camera)
+        self.assertNotEqual(first.get_at((220, 180))[:3], (120, 120, 120))
+        camera.offset_x = 25
+        shifted = pygame.Surface((440, 360))
+        shifted.fill((120, 120, 120))
+        smoke.draw(shifted, camera)
+        self.assertEqual(first.get_at((220, 180)), shifted.get_at((195, 180)))
+        pm.update(3.0)
+        self.assertTrue(pm.bomb_smoke)  # still visible five seconds after detonation
+        pm.update(BombSmoke.duration)
+        self.assertFalse(pm.bomb_smoke)
+
+    def test_smoke_detail_and_offscreen_culling(self):
+        smoke = BombSmoke(220, 180)
+        smoke.update(1)
+        surface = pygame.Surface((440, 360))
+        camera = Camera(440, 360)
+        actual_draw_circle = pygame.draw.circle
+        def circles(density, budget):
+            with patch('pygame.draw.circle', wraps=actual_draw_circle) as draw_circle:
+                smoke.draw(surface, camera, density, budget)
+            return draw_circle.call_count
+        self.assertLess(circles(.5, 300), circles(2, 1200))
+        self.assertLess(circles(2, 1200), circles(3, 2400))
+        self.assertEqual(circles(0, 2400), 0)
+        camera.offset_x = 2000
+        self.assertEqual(circles(2, 2400), 0)
 
     def test_effect_survives_full_particle_budget(self):
         pm = self.game.particle_manager
