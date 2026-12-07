@@ -39,8 +39,6 @@ jobs:
       SDL_VIDEODRIVER: dummy
       SDL_AUDIODRIVER: dummy
       PYGAME_HIDE_SUPPORT_PROMPT: '1'
-      SLIDE_SURVIVORS_CONFIG_DIR: ${{ runner.temp }}/slide-survivors-tests/config
-      SLIDE_SURVIVORS_DATA_DIR: ${{ runner.temp }}/slide-survivors-tests/data
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -56,6 +54,9 @@ jobs:
       - name: Audit dependencies, paths and bundled resources
         run: python tools/audit_project.py
       - name: Run unit and clean-export smoke tests
+        env:
+          SLIDE_SURVIVORS_CONFIG_DIR: ${{ runner.temp }}/slide-survivors-tests/config
+          SLIDE_SURVIVORS_DATA_DIR: ${{ runner.temp }}/slide-survivors-tests/data
         run: python -m unittest discover -s tests
 
   package:
