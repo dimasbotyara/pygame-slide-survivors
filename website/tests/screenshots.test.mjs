@@ -20,6 +20,7 @@ for (const name of names) {
 }
 assert.ok(template.includes("'screenshots/ingame-' + language() + '.png'"));
 assert.ok(template.includes("shot.file + '-' + language() + '.png'"));
+assert.ok(template.includes('https://github.com/dimasbotyara/pygame-slide-survivors/releases/latest'));
 for (const fake of ['gameplay.png', 'gameplay-en.png']) {
   await assert.rejects(stat(new URL(`../dist/site/browser/${fake}`, import.meta.url)), { code: 'ENOENT' });
 }

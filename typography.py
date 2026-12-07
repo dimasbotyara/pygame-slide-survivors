@@ -1,11 +1,11 @@
 """Offline UI typefaces. SDL_ttf does not automatically fall back for icons."""
 import re
 from functools import lru_cache
-from pathlib import Path
-
 import pygame
 
-ROOT = Path(__file__).resolve().parent / 'assets' / 'fonts'
+from app_paths import resource_path
+
+ROOT = resource_path('assets', 'fonts')
 FACES = {
     'body': 'golostext/GolosText[wght].ttf',
     'display': 'russoone/RussoOne-Regular.ttf',

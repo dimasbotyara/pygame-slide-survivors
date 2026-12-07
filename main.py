@@ -1,10 +1,22 @@
 # main.py — v4 — Полная версия без сокращений
 # Мега-кулаки, волны, XP pull, ground slam pull, электрослед, все системы
 
+import os
+
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+
 import pygame
 import sys
 import math
 import random
+from app_paths import (
+    resource_path,
+    resource_root,
+    user_config_dir,
+    user_data_dir,
+    write_json_atomic,
+)
+from app_version import __version__
 from settings import *
 from abilities import IceTrail, PulseAuras
 from camera import Camera
@@ -26,7 +38,7 @@ from display_manager import DisplayManager
 from game_icon import make_icon
 from preferences import TABS, BINDINGS, valid_value
 from ui import NUMBER_KEYS, settings_tab_rect, reset_button_rect, reset_confirm_rect, reset_cancel_rect
-from translations import t
+from translations import set_language, t
 from heroes import HEROES, HERO_KEYS
 from achievements import AchievementManager
 from bestiary import Bestiary, guide_rect
@@ -460,8 +472,12 @@ class Game:
         # Only delete files owned by the game; never recursively remove a directory.
         import achievements, highscores, settings_manager
         errors = []
-        for path in (settings_manager.SETTINGS_FILE, achievements.ACHIEVEMENTS_FILE,
-                     highscores.HIGHSCORES_FILE):
+        owned_files = dict.fromkeys((
+            *settings_manager.managed_files(),
+            *achievements.managed_files(),
+            *highscores.managed_files(),
+        ))
+        for path in owned_files:
             try:
                 os.remove(path)
             except FileNotFoundError:
@@ -2794,14 +2810,186 @@ class Game:
 
 
 # ================================================================
-# ТОЧКА ВХОДА
+# SMOKE TEST & ТОЧКА ВХОДА
 # ================================================================
-if __name__ == "__main__":
-    import argparse
-    parser = argparse.ArgumentParser(description=TITLE)
-    parser.add_argument('--seed', type=int, help='Reproduce world terrain with this seed')
+def _directory_snapshot(root):
+    """Snapshot direct entries only (fast even when run from a large home/source folder)."""
+    snapshot = {}
     try:
-        game = Game(world_seed=parser.parse_args().seed)
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    snapshot[entry.name] = ("dir",)
+                else:
+                    stat = entry.stat(follow_symlinks=False)
+                    snapshot[entry.name] = ("file", stat.st_size, stat.st_mtime_ns)
+    except OSError:
+        return {}
+    return snapshot
+
+
+def run_smoke_test():
+    """Headless startup/resource/persistence check that never touches real player data.
+
+    Used by CI on both source checkouts and frozen PyInstaller executables. When
+    SLIDE_SURVIVORS_SMOKE_REPORT is set, a JSON report is written there as well (useful for
+    windowed Windows/macOS binaries without an attached stdout console).
+    """
+    import tempfile
+    import traceback
+    from pathlib import Path
+    import achievements
+    import highscores
+    import settings_manager
+    from typography import FACES, TextFont
+
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    report_path = os.environ.get("SLIDE_SURVIVORS_SMOKE_REPORT", "").strip()
+    cwd = Path.cwd()
+    before = _directory_snapshot(cwd)
+    original = (
+        settings_manager.SETTINGS_FILE,
+        settings_manager.LEGACY_SETTINGS_FILES,
+        achievements.ACHIEVEMENTS_FILE,
+        achievements.LEGACY_ACHIEVEMENTS_FILES,
+        highscores.HIGHSCORES_FILE,
+        highscores.LEGACY_HIGHSCORES_FILES,
+    )
+    report = {
+        "ok": False,
+        "version": __version__,
+        "frozen": bool(getattr(sys, "frozen", False)),
+        "resource_root": str(resource_root()),
+        "config_dir": str(user_config_dir()),
+        "data_dir": str(user_data_dir()),
+    }
+    try:
+        with tempfile.TemporaryDirectory(prefix="slide-survivors-smoke-") as folder:
+            isolated = Path(folder)
+            settings_manager.SETTINGS_FILE = isolated / "config" / "settings.json"
+            settings_manager.LEGACY_SETTINGS_FILES = ()
+            achievements.ACHIEVEMENTS_FILE = isolated / "data" / "achievements.json"
+            achievements.LEGACY_ACHIEVEMENTS_FILES = ()
+            highscores.HIGHSCORES_FILE = isolated / "data" / "highscores.json"
+            highscores.LEGACY_HIGHSCORES_FILES = ()
+
+            pygame.init()
+            pygame.font.init()
+            loaded_fonts = {}
+            for role, relative in FACES.items():
+                path = resource_path("assets", "fonts", relative)
+                if not path.is_file():
+                    raise FileNotFoundError(f"Missing bundled font ({role}): {path}")
+                font = pygame.font.Font(str(path), 18)
+                sample = "Slide Survivors — Скользи 123 ⚔ ⚡"
+                if font.render(sample, True, (255, 255, 255)).get_width() <= 0:
+                    raise RuntimeError(f"Font failed to render: {relative}")
+                loaded_fonts[role] = relative
+            TextFont("body", 18).render("⚔ ⚡ ► ← − Тест", True, (255, 255, 255))
+
+            game = Game(world_seed=42)
+            game.settings_manager.set("first_launch", False)
+            game.settings_manager.set("language", "en")
+            if SettingsManager().get("language") != "en":
+                raise RuntimeError("Settings round-trip failed")
+            game.achievement_manager.unlock("first_kill")
+            if not AchievementManager().is_unlocked("first_kill"):
+                raise RuntimeError("Achievements round-trip failed")
+            add_highscore(12, 2, 3)
+            from highscores import load_highscores
+            if len(load_highscores()) != 1:
+                raise RuntimeError("High-score round-trip failed")
+
+            rendered = []
+            for state, draw in (
+                ("language_select", game.draw_language_select),
+                ("menu", game.draw_menu),
+                ("hero_select", game.draw_hero_select),
+                ("achievements", game.draw_achievements),
+                ("highscores", game.draw_highscores),
+                ("settings", game.draw_settings),
+                ("bestiary", game.draw_bestiary),
+            ):
+                game.state = state
+                if state == "bestiary":
+                    game.bestiary = Bestiary()
+                draw()
+                rendered.append(state)
+            game.start_new_game()
+            game.update_playing(1 / 60, [])
+            game.draw_playing()
+            game.present()
+            rendered.append("playing")
+
+            leftovers = [str(p) for p in isolated.rglob("*.tmp")]
+            if leftovers:
+                raise RuntimeError(f"Temporary save files left behind: {leftovers}")
+            unchanged = _directory_snapshot(cwd) == before
+            if not unchanged:
+                raise RuntimeError("Smoke test created or changed files in the working directory")
+            report.update(
+                ok=True,
+                fonts=loaded_fonts,
+                rendered_states=rendered,
+                cwd_unchanged=unchanged,
+                isolated_writes=sorted(
+                    str(p.relative_to(isolated)) for p in isolated.rglob("*.json")
+                ),
+            )
+    except Exception:
+        report["error"] = traceback.format_exc()
+        if sys.stderr is not None:
+            print(report["error"], file=sys.stderr)
+    finally:
+        (
+            settings_manager.SETTINGS_FILE,
+            settings_manager.LEGACY_SETTINGS_FILES,
+            achievements.ACHIEVEMENTS_FILE,
+            achievements.LEGACY_ACHIEVEMENTS_FILES,
+            highscores.HIGHSCORES_FILE,
+            highscores.LEGACY_HIGHSCORES_FILES,
+        ) = original
+        set_language("ru")
+        pygame.quit()
+        if report_path:
+            write_json_atomic(Path(report_path), report, indent=2)
+
+    if report["ok"]:
+        print(f"{TITLE} {__version__} smoke test OK ({len(FACES)} font roles verified)")
+        return 0
+    return 1
+
+
+def _ensure_cli_streams():
+    # Windowed Windows/macOS bootloaders can start with stdout/stderr set to None;
+    # argparse's --help/--version expects writable stream objects.
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+
+def _argument_parser():
+    import argparse
+    parser = argparse.ArgumentParser(description=f"{TITLE} {__version__}")
+    parser.add_argument("--version", action="version", version=f"{TITLE} {__version__}")
+    parser.add_argument("--seed", type=int, help="Reproduce world terrain with this seed")
+    parser.add_argument(
+        "--smoke-test",
+        action="store_true",
+        help="Verify bundled resources, rendering and isolated saves headlessly, then exit",
+    )
+    return parser
+
+
+if __name__ == "__main__":
+    _ensure_cli_streams()
+    args = _argument_parser().parse_args()
+    try:
+        if args.smoke_test:
+            sys.exit(run_smoke_test())
+        game = Game(world_seed=args.seed)
         game.run()
     except KeyboardInterrupt:
         pygame.quit()
+        sys.exit(130)

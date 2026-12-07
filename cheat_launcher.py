@@ -15,9 +15,14 @@
 #   Scroll      Navigate items
 
 import math
+import os
 import sys
 import random
+
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+
 import pygame
+from app_version import __version__
 from typography import face
 
 # ── import game modules (untouched) ──────────────────────────────
@@ -1588,12 +1593,16 @@ def _patch():
 #  ENTRY POINT
 # ═════════════════════════════════════════════════════════════════
 if __name__ == "__main__":
-    _patch()
+    _game_main._ensure_cli_streams()
     import argparse
-    parser = argparse.ArgumentParser(description="Slide Survivors Trainer")
+    parser = argparse.ArgumentParser(description=f"Slide Survivors Trainer {__version__}")
+    parser.add_argument('--version', action='version', version=f"Slide Survivors Trainer {__version__}")
     parser.add_argument('--seed', type=int)
+    args = parser.parse_args()
+    _patch()
     try:
-        game = _game_main.Game(world_seed=parser.parse_args().seed)
+        game = _game_main.Game(world_seed=args.seed)
         game.run()
     except KeyboardInterrupt:
         pygame.quit()
+        sys.exit(130)

@@ -1,11 +1,24 @@
-# achievements.py — persistent achievement catalogue and unlock storage
+# achievements.py — Persistent achievement catalogue in the per-user OS data directory.
 
-import json
-import os
+from pathlib import Path
+
+from app_paths import (
+    data_file,
+    legacy_candidates,
+    legacy_home_dir,
+    legacy_source_file,
+    read_json_or_legacy,
+    write_json_atomic,
+)
 from translations import t
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-ACHIEVEMENTS_FILE = os.path.join(SCRIPT_DIR, "achievements.json")
+DEFAULT_ACHIEVEMENTS_FILE = data_file("achievements.json")
+ACHIEVEMENTS_FILE = DEFAULT_ACHIEVEMENTS_FILE
+DEFAULT_LEGACY_ACHIEVEMENTS_FILES = (
+    legacy_source_file("achievements.json"),
+    legacy_home_dir() / "achievements.json",
+)
+LEGACY_ACHIEVEMENTS_FILES = DEFAULT_LEGACY_ACHIEVEMENTS_FILES
 
 # IDs are intentionally stable: saved unlocks survive catalogue additions.
 ACHIEVEMENTS_LIST = [
@@ -20,32 +33,53 @@ ACHIEVEMENTS_LIST = [
 ]
 
 
+def _legacy_files(target=None):
+    target = ACHIEVEMENTS_FILE if target is None else target
+    return legacy_candidates(
+        Path(target),
+        DEFAULT_ACHIEVEMENTS_FILE,
+        LEGACY_ACHIEVEMENTS_FILES,
+        DEFAULT_LEGACY_ACHIEVEMENTS_FILES,
+    )
+
+
+def managed_files():
+    return (Path(ACHIEVEMENTS_FILE), *_legacy_files())
+
+
 class AchievementManager:
     def __init__(self):
         self.unlocked = {}
         self.load()
 
     def load(self):
-        if os.path.exists(ACHIEVEMENTS_FILE):
-            try:
-                with open(ACHIEVEMENTS_FILE, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                self.unlocked = data if isinstance(data, dict) else {}
-            except Exception as e:
-                print(f"Error loading achievements: {e}")
-                self.unlocked = {}
-        else:
-            self.unlocked = {}
+        target = Path(ACHIEVEMENTS_FILE)
+        self.unlocked = {}
+        loaded_from_legacy = False
+        try:
+            data, source = read_json_or_legacy(target, _legacy_files(target))
+            if isinstance(data, dict):
+                self.unlocked = {
+                    key: value for key, value in data.items()
+                    if isinstance(key, str) and type(value) is bool
+                }
+                loaded_from_legacy = source is not None and source != target
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"Error loading achievements: {exc}")
+
+        if loaded_from_legacy:
+            self.save()
 
     def save(self):
         try:
-            with open(ACHIEVEMENTS_FILE, "w", encoding="utf-8") as f:
-                json.dump(self.unlocked, f, ensure_ascii=False, indent=4)
-        except Exception as e:
-            print(f"Error saving achievements: {e}")
+            write_json_atomic(Path(ACHIEVEMENTS_FILE), self.unlocked, indent=4)
+            return True
+        except (OSError, TypeError, ValueError) as exc:
+            print(f"Error saving achievements: {exc}")
+            return False
 
     def is_unlocked(self, ach_id):
-        return self.unlocked.get(ach_id, False)
+        return self.unlocked.get(ach_id, False) is True
 
     def unlock(self, ach_id, particle_manager=None):
         if ach_id not in ACHIEVEMENTS_LIST or self.is_unlocked(ach_id):

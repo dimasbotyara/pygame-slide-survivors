@@ -1,7 +1,7 @@
 # settings.py — v4 — ПОЛНАЯ ВЕРСИЯ
 
 import pygame
-import os
+from app_paths import data_file, user_data_dir
 
 # ============================================================
 # ОКНО
@@ -12,10 +12,10 @@ FPS = 60
 TITLE = "Slide Survivors"
 
 # ============================================================
-# ПУТИ
+# ПУТИ (per-user OS data directory; never the project directory)
 # ============================================================
-SAVE_DIR = os.path.join(os.path.expanduser("~"), ".slide_survivors")
-HIGHSCORES_FILE = os.path.join(SAVE_DIR, "highscores.json")
+SAVE_DIR = user_data_dir()
+HIGHSCORES_FILE = data_file("highscores.json")
 
 # ============================================================
 # ЦВЕТА
