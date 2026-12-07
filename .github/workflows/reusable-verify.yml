@@ -21,6 +21,7 @@ jobs:
   test:
     name: Test (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -32,8 +33,6 @@ jobs:
           - os: ubuntu-latest
             python: '3.12'
           - os: windows-latest
-            python: '3.12'
-          - os: macos-latest
             python: '3.12'
     env:
       SDL_VIDEODRIVER: dummy
@@ -63,6 +62,7 @@ jobs:
     name: Package (${{ matrix.os }})
     needs: test
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +85,17 @@ jobs:
             requirements-build.txt
       - name: Install build dependencies
         run: python -m pip install -r requirements-build.txt
+      - name: Validate tag against app_version.py
+        if: inputs.expected_tag != ''
+        run: python packaging/release_metadata.py tag --tag "${{ inputs.expected_tag }}"
+      - name: Audit dependencies, paths and bundled resources
+        run: python tools/audit_project.py
+      # Run the full suite on macOS here too so each run needs only one queued macOS job.
+      - name: Run unit and clean-export smoke tests on packaging host
+        env:
+          SLIDE_SURVIVORS_CONFIG_DIR: ${{ runner.temp }}/slide-survivors-package-tests/config
+          SLIDE_SURVIVORS_DATA_DIR: ${{ runner.temp }}/slide-survivors-package-tests/data
+        run: python -m unittest discover -s tests
       - name: Build and smoke-test frozen executable and extracted archive
         run: python packaging/build.py --output dist/release
       - name: Upload verified platform archive
