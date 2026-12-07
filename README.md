@@ -20,14 +20,28 @@ A top-down arena roguelike built with Pygame. Your hero punches automatically; y
 
 ## 🎮 Start a run
 
-From the project directory, with Python 3 and pip installed:
+### Ready-to-play builds (no Python required)
+
+Download the latest desktop archive from [**GitHub Releases**](https://github.com/dimasbotyara/pygame-slide-survivors/releases/latest):
+
+| Platform | Asset | Run |
+| --- | --- | --- |
+| Windows x86_64 | `SlideSurvivors-<version>-windows-x86_64.zip` | Extract, then run `SlideSurvivors.exe` |
+| Linux x86_64 | `SlideSurvivors-<version>-linux-x86_64.tar.gz` | Extract, then run `./SlideSurvivors` |
+| macOS | `SlideSurvivors-<version>-macos-<arch>.zip` | Extract, then open `SlideSurvivors.app` |
+
+Every release includes `SHA256SUMS.txt`, licenses and both READMEs. Builds are automated by GitHub Actions and are not Authenticode/Apple-notarized, so Windows SmartScreen or macOS Gatekeeper may ask for confirmation (on macOS, right-click the app and choose **Open**).
+
+### Run from source (Python 3.10+)
+
+From the project directory, with Python and pip installed:
 
 ```bash
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-Choose English or Russian on first launch. Equip **Slider**, **Brawler**, **Spark**, or **Shadow** in **Heroes**, or cycle through them using the arrows on the lobby card. Choosing a hero doesn't start the clock: press **1 — Play** when you're ready. Fonts for both languages, symbols, and monochrome emoji ship with the game; no system font setup is needed.
+Choose English or Russian on first launch. Equip **Slider**, **Brawler**, **Spark**, or **Shadow** in **Heroes**, or cycle through them using the arrows on the lobby card. Choosing a hero doesn't start the clock: press **1 — Play** when you're ready. Fonts for both languages, symbols, and monochrome emoji ship with the game (including inside the desktop bundles); no system font setup or network access is needed. In-game artwork and effects are drawn procedurally, so there are no external texture or sound folders to install.
 
 ## 🎯 Controls
 
@@ -133,12 +147,26 @@ The trainer is optional and keeps its English developer labels. Unlock/reset ach
 
 ## Development
 
-- Run the tests: `python -m unittest discover -s tests`.
+- Audit dependencies, machine paths and bundled resources: `python tools/audit_project.py`.
+- Run the tests (including a clean-export smoke test): `python -m unittest discover -s tests`.
+- Check startup without entering the game loop: `python main.py --version` and `python main.py --smoke-test`.
+- Build and verify a desktop archive locally: `python -m pip install -r requirements-build.txt`, then `python packaging/build.py`.
+- Publish releases by pushing a `vX.Y.Z` tag after merging the version bump to `main`; see [docs/releasing.md](docs/releasing.md).
 - For the optional trainer, run `python cheat_launcher.py` **instead of** `main.py`, then press F1 to open its overlay.
 - The game code is [MIT-licensed](LICENSE). The [bundled fonts](assets/fonts/README.md) have their own licenses.
 
 
 ### Saves and settings
+
+Nothing is written to the project directory or next to a packaged executable. Files live in per-user OS locations under `slide-survivors`:
+
+| OS | Settings (`settings.json`) | Achievements & high scores (`achievements.json`, `highscores.json`) |
+| --- | --- | --- |
+| Windows | `%APPDATA%\slide-survivors\` | `%LOCALAPPDATA%\slide-survivors\` |
+| Linux | `${XDG_CONFIG_HOME:-~/.config}/slide-survivors/` | `${XDG_DATA_HOME:-~/.local/share}/slide-survivors/` |
+| macOS | `~/Library/Application Support/slide-survivors/` | `~/Library/Application Support/slide-survivors/` |
+
+Writes create missing parent directories and replace JSON atomically. Older project-root `settings.json` / `achievements.json` and `~/.slide_survivors/highscores.json` are imported once when the new file is absent; originals stay as backups unless removed through the confirmed reset in Settings. `SLIDE_SURVIVORS_CONFIG_DIR` and `SLIDE_SURVIVORS_DATA_DIR` can override both roots.
 
 The last selected hero is remembered between launches. Set the window size in Settings; dragging the window edge does not resize it. The button at the bottom of Settings can delete high scores, achievements and settings after confirmation, then quit the game. Every field guide tab has a filter (button or F).
 

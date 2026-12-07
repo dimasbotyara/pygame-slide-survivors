@@ -15,8 +15,15 @@ env/
 *.swp
 *.swo
 
-# Settings / User Data (saved in script directory)
-settings.json
+# Legacy user files (new installs use the OS config/data directories)
+/settings.json
+/achievements.json
+/highscores.json
+
+# PyInstaller and release packaging output (packaging/*.spec stays tracked)
+/build/
+/dist/
+*.manifest
 
 # Operating System Files
 .DS_Store
