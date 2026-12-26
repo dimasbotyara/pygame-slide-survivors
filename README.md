@@ -170,6 +170,8 @@ Writes create missing parent directories and replace JSON atomically. Older proj
 
 The last selected hero is remembered between launches. Set the window size in Settings; dragging the window edge does not resize it. The button at the bottom of Settings can delete high scores, achievements and settings after confirmation, then quit the game. Every field guide tab has a filter (button or F).
 
+The statistics screen (**High Scores** in the main menu) lists the top runs with score, time, level, kills and the **maximum combo** reached in each run — highlighted for the best combo — plus summary cards for your best time, best level, best combo and total kills. Each point of maximum combo also adds 2 points to the run score. Scores recorded before this column existed show "—" for combo.
+
 Movement, slide, ultimate and pause keys can be rebound in the Keys settings tab; Esc cancels. Conflicting keys are swapped.
 
 ### 🌐 Website

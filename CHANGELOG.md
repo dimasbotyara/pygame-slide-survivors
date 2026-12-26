@@ -3,6 +3,16 @@
 All notable changes to Slide Survivors are documented here. The project uses
 [Semantic Versioning](https://semver.org/) for git tags and desktop bundles.
 
+## [Unreleased]
+
+### Added
+
+- Maximum combo is now recorded with every high score and shown in the statistics
+  menu: a new "Max combo" column (the best combo is highlighted), summary cards for
+  the best time, best level, best combo and total kills, podium row highlighting and
+  a friendlier empty state. Each combo point adds 2 to the run score. Scores saved
+  before this change show "—" for combo instead of a made-up zero.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added
