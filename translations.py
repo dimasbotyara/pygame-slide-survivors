@@ -583,7 +583,14 @@ TRANSLATIONS = {
         "HS_TIME": "Время",
         "HS_LEVEL": "Уровень",
         "HS_KILLS": "Убийства",
-        "HS_NO_SCORES": "Пока нет рекордов. Играйте!",
+        "HS_COMBO": "Макс. комбо",
+        "HS_SUBTITLE": "Лучшие забеги и максимальное комбо в каждом из них",
+        "HS_BEST_TIME": "Лучшее время",
+        "HS_BEST_LEVEL": "Лучший уровень",
+        "HS_TOTAL_KILLS": "Всего убийств",
+        "HS_LEGACY_COMBO_NOTE": "«—» — комбо не записывалось в старых рекордах",
+        "HS_NO_SCORES": "Пока нет рекордов",
+        "HS_NO_SCORES_HINT": "Завершите любой забег — время, уровень, убийства и комбо появятся здесь.",
 
         # Pause Screen
         "PAUSE_TITLE": "ПАУЗА",
@@ -1199,7 +1206,14 @@ TRANSLATIONS = {
         "HS_TIME": "Time",
         "HS_LEVEL": "Level",
         "HS_KILLS": "Kills",
-        "HS_NO_SCORES": "No high scores yet. Play to set one!",
+        "HS_COMBO": "Max combo",
+        "HS_SUBTITLE": "Top runs and the maximum combo reached in each",
+        "HS_BEST_TIME": "Best time",
+        "HS_BEST_LEVEL": "Best level",
+        "HS_TOTAL_KILLS": "Total kills",
+        "HS_LEGACY_COMBO_NOTE": "\"—\" means combo was not recorded in older scores",
+        "HS_NO_SCORES": "No high scores yet",
+        "HS_NO_SCORES_HINT": "Finish any run — its time, level, kills and combo will appear here.",
 
         # Pause Screen
         "PAUSE_TITLE": "PAUSED",

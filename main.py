@@ -917,7 +917,13 @@ class Game:
         if self.state == "game_over":
             return
         self.surrendered = surrendered
-        self.new_record_pos = add_highscore(self.game_time, self.player.level, self.player.enemies_killed)
+        max_combo = max(
+            getattr(self.player, 'combo_max_reached', 0),
+            getattr(self.player, 'combo_count', 0),
+        )
+        self.new_record_pos = add_highscore(
+            self.game_time, self.player.level, self.player.enemies_killed, max_combo
+        )
         self.state = "game_over"
         self.game_over_selection = 0
 

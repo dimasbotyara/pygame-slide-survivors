@@ -4,7 +4,9 @@ import pygame
 import math
 from functools import lru_cache
 from settings import *
-from highscores import load_highscores, format_time, calculate_score
+from highscores import (
+    highscore_combo, load_highscores, format_time, calculate_score, summarize_scores,
+)
 from translations import t
 from heroes import HEROES, HERO_KEYS
 from achievements import ACHIEVEMENTS_LIST
@@ -101,6 +103,20 @@ def result_rect(i):
 
 def bestiary_rect():
     return pygame.Rect(982, 29, 228, 38)
+
+
+# Statistics (high scores) screen layout: one panel for the leaderboard table
+# plus a row of summary cards underneath it.
+HIGHSCORES_PANEL_RECT = pygame.Rect(80, 94, 1120, 432)
+HIGHSCORE_COLUMNS_X = (170, 360, 530, 700, 870, 1050)
+
+
+def highscore_row_rect(i):
+    return pygame.Rect(96, 150 + i * 37, 1088, 33)
+
+
+def highscore_summary_rect(i):
+    return pygame.Rect(80 + i * 283, 556, 270, 78)
 
 
 def hero_arrow_rect(step):
@@ -991,50 +1007,87 @@ class UI:
         screen.fill(INK)
 
         title = self.font_large.render(t("HIGHSCORES_TITLE"), True, GOLD)
-        title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, 50))
-        screen.blit(title, title_rect)
+        screen.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 40)))
+        subtitle = self.font_small.render(t("HS_SUBTITLE"), True, MUTED)
+        screen.blit(subtitle, subtitle.get_rect(center=(SCREEN_WIDTH // 2, 76)))
 
         scores = load_highscores()
+        summary = summarize_scores(scores)
+        accent = getattr(self, 'theme_accent', GOLD)
+        # Fixed medal colours so the podium reads the same in every hero theme.
+        medals = ((255, 215, 0), (205, 210, 220), (220, 150, 90))
+        combo_highlight = (255, 160, 60)
 
-        headers = [t("HS_RANK"), t("HS_SCORE"), t("HS_TIME"), t("HS_LEVEL"), t("HS_KILLS")]
-        hx = [200, 350, 500, 650, 800]
-
-        for i, h in enumerate(headers):
-            hs = self.font.render(h, True, YELLOW)
-            hr = hs.get_rect(center=(hx[i], 110))
-            screen.blit(hs, hr)
-
-        pygame.draw.line(screen, GRAY, (150, 130), (SCREEN_WIDTH - 150, 130), 1)
+        pygame.draw.rect(screen, PANEL, HIGHSCORES_PANEL_RECT, border_radius=12)
+        pygame.draw.rect(screen, EDGE, HIGHSCORES_PANEL_RECT, 2, border_radius=12)
 
         if not scores:
-            no_scores = self.font.render(t("HS_NO_SCORES"), True, LIGHT_GRAY)
-            nr = no_scores.get_rect(center=(SCREEN_WIDTH // 2, 250))
-            screen.blit(no_scores, nr)
+            empty = self.font_medium.render(t("HS_NO_SCORES"), True, PAPER)
+            screen.blit(empty, empty.get_rect(center=(SCREEN_WIDTH // 2, 290)))
+            hint = self.body.render(t("HS_NO_SCORES_HINT"), True, MUTED)
+            screen.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, 332)))
         else:
+            headers = [
+                t("HS_RANK"), t("HS_SCORE"), t("HS_TIME"),
+                t("HS_LEVEL"), t("HS_KILLS"), t("HS_COMBO"),
+            ]
+            for i, header in enumerate(headers):
+                hs = self.font.render(header, True, accent)
+                screen.blit(hs, hs.get_rect(center=(HIGHSCORE_COLUMNS_X[i], 120)))
+            pygame.draw.line(screen, EDGE, (104, 140), (SCREEN_WIDTH - 104, 140), 2)
+
+            best_combo = summary["best_combo"] if summary["has_combo"] else None
             for i, score in enumerate(scores):
-                y = 155 + i * 40
+                row = highscore_row_rect(i)
+                row_color = _mix(PANEL, PAPER, 0.07 if i % 2 == 0 else 0.02)
+                if i < len(medals):
+                    row_color = _mix(row_color, medals[i], 0.14)
+                pygame.draw.rect(screen, row_color, row, border_radius=8)
+                if i < len(medals):
+                    pygame.draw.rect(
+                        screen, medals[i],
+                        pygame.Rect(row.x, row.y + 6, 5, row.h - 12), border_radius=3,
+                    )
 
-                if i == 0:
-                    c = GOLD
-                elif i == 1:
-                    c = SILVER
-                elif i == 2:
-                    c = BROWN
-                else:
-                    c = WHITE
-
+                color = medals[i] if i < len(medals) else PAPER
+                combo = highscore_combo(score)
                 values = [
                     f"{i + 1}.",
-                    str(score.get("score", 0)),
+                    str(int(score.get("score", 0))),
                     format_time(score.get("time", 0)),
-                    str(score.get("level", 0)),
-                    str(score.get("kills", 0)),
+                    str(int(score.get("level", 0))),
+                    str(int(score.get("kills", 0))),
+                    "—" if combo is None else str(combo),
                 ]
-
                 for j, val in enumerate(values):
-                    vs = self.font.render(val, True, c)
-                    vr = vs.get_rect(center=(hx[j], y))
-                    screen.blit(vs, vr)
+                    value_color = color
+                    if j == 5 and combo is not None and combo == best_combo and combo > 0:
+                        value_color = combo_highlight
+                    vs = self.font.render(val, True, value_color)
+                    screen.blit(vs, vs.get_rect(center=(HIGHSCORE_COLUMNS_X[j], row.centery)))
+
+            if summary["missing_combo"]:
+                note = self.font_small.render(t("HS_LEGACY_COMBO_NOTE"), True, MUTED)
+                screen.blit(note, note.get_rect(center=(SCREEN_WIDTH // 2, 540)))
+
+            cards = [
+                (t("HS_BEST_TIME"), format_time(summary["best_time"]), PAPER),
+                (t("HS_BEST_LEVEL"), str(int(summary["best_level"])), PAPER),
+                (
+                    t("HS_COMBO"),
+                    f"x{summary['best_combo']}" if summary["has_combo"] else "—",
+                    combo_highlight,
+                ),
+                (t("HS_TOTAL_KILLS"), str(summary["total_kills"]), PAPER),
+            ]
+            for i, (label, value, value_color) in enumerate(cards):
+                card = highscore_summary_rect(i)
+                pygame.draw.rect(screen, PANEL, card, border_radius=10)
+                pygame.draw.rect(screen, EDGE, card, 2, border_radius=10)
+                label_s = self.font_small.render(label, True, MUTED)
+                screen.blit(label_s, label_s.get_rect(center=(card.centerx, card.y + 22)))
+                value_s = self.font_medium.render(value, True, value_color)
+                screen.blit(value_s, value_s.get_rect(center=(card.centerx, card.y + 54)))
 
         back = self.font.render(t("ESC_RETURN_HINT"), True, GRAY)
         back_rect = back.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 40))
@@ -1122,7 +1175,10 @@ class UI:
 
         minutes = int(game_time) // 60
         seconds = int(game_time) % 60
-        score = calculate_score(game_time, player.level, player.enemies_killed)
+        score = calculate_score(
+            game_time, player.level, player.enemies_killed,
+            getattr(player, 'combo_max_reached', getattr(player, 'combo_count', 0)),
+        )
 
         stats = [
             t("GO_TIME", f"{minutes:02d}:{seconds:02d}"),

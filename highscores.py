@@ -19,6 +19,10 @@ DEFAULT_LEGACY_HIGHSCORES_FILES = (
 )
 LEGACY_HIGHSCORES_FILES = DEFAULT_LEGACY_HIGHSCORES_FILES
 
+# Each point of a run's maximum combo adds a small score bonus, so a high
+# combo helps in the ranking on top of being shown in the statistics menu.
+SCORE_PER_COMBO = 2
+
 
 def _legacy_files(target=None):
     target = HIGHSCORES_FILE if target is None else target
@@ -44,6 +48,35 @@ def ensure_save_dir():
         return False
 
 
+def _combo_value(value):
+    """Return a valid non-negative combo as int, or None for missing/invalid data."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return max(0, int(value))
+
+
+def highscore_combo(entry):
+    """Maximum combo recorded for an entry, accepting legacy key spellings.
+
+    Older saves have no combo field at all; those return None (the statistics
+    menu shows an em dash) instead of pretending the run's combo was zero.
+    """
+    if not isinstance(entry, dict):
+        return None
+    for key in ("combo", "max_combo"):
+        if key in entry:
+            combo = _combo_value(entry[key])
+            if combo is not None:
+                return combo
+    return None
+
+
+def _resolve_combo(max_combo=0, combo=None):
+    """Resolve the ``combo`` keyword alias and invalid values to a safe int."""
+    resolved = _combo_value(combo if combo is not None else max_combo)
+    return 0 if resolved is None else resolved
+
+
 def _clean_scores(data):
     if not isinstance(data, list):
         return []
@@ -55,8 +88,44 @@ def _clean_scores(data):
             isinstance(entry.get(key), (int, float)) and not isinstance(entry.get(key), bool)
             for key in ("time", "level", "kills", "score")
         ):
-            clean.append(entry)
+            cleaned = dict(entry)
+            combo = highscore_combo(entry)
+            cleaned["combo"] = combo
+            if combo is not None:
+                cleaned["max_combo"] = combo
+            else:
+                cleaned.pop("max_combo", None)
+            clean.append(cleaned)
     return clean[:MAX_HIGHSCORES]
+
+
+def summarize_scores(scores):
+    """Aggregate leaderboard entries for the statistics summary cards."""
+    entries = [entry for entry in (scores or []) if isinstance(entry, dict)]
+
+    def numbers(key):
+        return [
+            entry[key]
+            for entry in entries
+            if isinstance(entry.get(key), (int, float)) and not isinstance(entry.get(key), bool)
+        ]
+
+    combos = [combo for entry in entries if (combo := highscore_combo(entry)) is not None]
+    return {
+        "runs": len(entries),
+        "total_kills": int(sum(numbers("kills"))),
+        "total_time": sum(numbers("time")),
+        "best_time": max(numbers("time"), default=0),
+        "best_level": max(numbers("level"), default=0),
+        "best_score": max(numbers("score"), default=0),
+        "best_combo": max(combos, default=0),
+        "has_combo": bool(combos),
+        "missing_combo": len(combos) != len(entries),
+    }
+
+
+# Descriptive alias for callers that think in terms of the whole leaderboard.
+summarize_highscores = summarize_scores
 
 
 def load_highscores():
@@ -86,15 +155,22 @@ def save_highscores(scores):
         return False
 
 
-def add_highscore(time_survived, level, enemies_killed):
-    """Добавить новый рекорд и вернуть позицию (0-based) или -1"""
+def add_highscore(time_survived, level, enemies_killed, max_combo=0, combo=None):
+    """Добавить новый рекорд и вернуть позицию (0-based) или -1.
+
+    ``max_combo`` (alias ``combo``) is the run's maximum kill combo; it is
+    stored on the entry and adds a small bonus to the score.
+    """
+    maximum_combo = _resolve_combo(max_combo, combo)
     scores = load_highscores()
 
     new_entry = {
         "time": time_survived,
         "level": level,
         "kills": enemies_killed,
-        "score": calculate_score(time_survived, level, enemies_killed)
+        "combo": maximum_combo,
+        "max_combo": maximum_combo,
+        "score": calculate_score(time_survived, level, enemies_killed, maximum_combo)
     }
 
     scores.append(new_entry)
@@ -111,12 +187,13 @@ def add_highscore(time_survived, level, enemies_killed):
     return -1
 
 
-def calculate_score(time_survived, level, enemies_killed):
-    """Подсчитать очки"""
+def calculate_score(time_survived, level, enemies_killed, max_combo=0, combo=None):
+    """Подсчитать очки (``max_combo``/``combo`` даёт небольшой бонус за комбо)."""
     time_score = int(time_survived) * 10
     level_score = level * 100
     kill_score = enemies_killed * 5
-    return time_score + level_score + kill_score
+    combo_score = _resolve_combo(max_combo, combo) * SCORE_PER_COMBO
+    return time_score + level_score + kill_score + combo_score
 
 
 def format_time(seconds):
