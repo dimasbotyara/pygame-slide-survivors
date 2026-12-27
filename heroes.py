@@ -37,6 +37,7 @@ HEROES = {
         "slide_speed_mult": 1.0,
         "slide_damage_mult": 0.55,
         "fist_damage_mult": 1.3,
+        "fist_arc_bonus": 30,
         "crit_chance": 5,
         "crit_mult": 150,
         "lifesteal": 0,

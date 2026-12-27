@@ -16,7 +16,7 @@ FACES = {
     'symbol': 'notosanssymbols2/NotoSansSymbols2-Regular.ttf',
 }
 # Keep adjacent regional indicators in one run so the flag ligature is shaped.
-ICONS = re.compile(r'(?P<emoji>[⚔⚠⚡⭐♥\U0001f000-\U0001faff\ufe0f\u200d]+)|(?P<symbol>[►✦]+)|(?P<mono>[←↑→↓−]+)')
+ICONS = re.compile(r'(?P<emoji>[⚔⚠⚡⭐♥☄\U0001f000-\U0001faff\ufe0f\u200d]+)|(?P<symbol>[►✦]+)|(?P<mono>[←↑→↓−]+)')
 
 
 @lru_cache(maxsize=64)

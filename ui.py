@@ -227,7 +227,7 @@ class UI:
         game = getattr(self, 'game', None)
         manager = getattr(game, 'particle_manager', None)
         if manager is not None:
-            manager.theme_palette = self.theme_palette
+            manager.theme_palette = (MINT, PANEL, EDGE, PAPER)
 
     def fitted_text(self, text, color, width, height, max_size=14):
         # Measure rendered glyphs, not the nominal point size (Cyrillic/descenders).
@@ -586,8 +586,12 @@ class UI:
                 pygame.draw.circle(mm_surface, WHITE, (edge_x, edge_y), 5, 1)
 
         # Игрок (Стрелка направления движения)
-        vx, vy = getattr(player, 'vx', 0), getattr(player, 'vy', 0)
-        p_angle = math.atan2(vy, vx) if (vx != 0 or vy != 0) else -math.pi / 2
+        vx = getattr(player, 'velocity_x', getattr(player, 'vx', 0))
+        vy = getattr(player, 'velocity_y', getattr(player, 'vy', 0))
+        if vx != 0 or vy != 0:
+            p_angle = math.atan2(vy, vx)
+        else:
+            p_angle = getattr(player, 'facing_angle', -math.pi / 2)
         p_front_x = center + int(math.cos(p_angle) * 7)
         p_front_y = center + int(math.sin(p_angle) * 7)
         p_left_x = center + int(math.cos(p_angle + 2.4) * 5)

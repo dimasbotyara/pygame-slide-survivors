@@ -225,7 +225,10 @@ class World:
         """Получить/сгенерировать декорации для чанка"""
         key = (cx, cy)
         if key not in self.decoration_cache:
-            rng = random.Random(hash((self.seed, cx, cy)))
+            # Stable integer mixer; independent of Python hash randomisation.
+            n = (cx * 374761393 + cy * 668265263 + self.seed * 1442695041 + 0x9E3779B1) & 0xffffffff
+            n = ((n ^ (n >> 13)) * 1274126177) & 0xffffffff
+            rng = random.Random(n ^ (n >> 16))
             decos = []
             for _ in range(rng.randint(28, 38)):
                 dx, dy = rng.randrange(self.chunk_size), rng.randrange(self.chunk_size)

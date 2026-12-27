@@ -670,8 +670,14 @@ class Trainer:
         if hero_id in HEROES:
             h = HEROES[hero_id]
             p.hero_id = hero_id
+            p.hero_data = h
+            p.base_hp = h["base_hp"]
+            p.base_speed = h["base_speed"]
             p.color = h["color"]
+            p.player_color = h["color"]
             p.outline_color = h["outline_color"]
+            p.max_hp = p.get_max_hp()
+            p.hp = min(p.hp, p.max_hp)
             self._msg(f"Switched hero to: {hero_id.upper()}", CYAN)
 
     def act_fill_ult(self):
@@ -693,7 +699,7 @@ class Trainer:
         g = self.game
         ach = getattr(g, "achievement_manager", None)
         if ach:
-            ach.unlocked = set()
+            ach.unlocked = {}
             ach.save()
             self._msg("🔒 Achievements Reset", LIGHT_GRAY)
 
@@ -925,6 +931,9 @@ class Trainer:
                 self._on_key(event)
             elif event.type == pygame.MOUSEBUTTONDOWN:
                 self._on_mouse(event)
+            elif event.type == pygame.MOUSEWHEEL and self.visible:
+                max_scroll = max(0, len(self._items()) - self._max_visible())
+                self.scroll_offset = _clamp(self.scroll_offset - event.y, 0, max_scroll)
 
     def _on_key(self, event):
         k = event.key
@@ -997,7 +1006,8 @@ class Trainer:
             self.scroll_offset = max(0, self.scroll_offset - 1)
             return
         if event.button == 5:      # scroll down
-            self.scroll_offset += 1
+            max_scroll = max(0, len(self._items()) - self._max_visible())
+            self.scroll_offset = min(max_scroll, self.scroll_offset + 1)
             return
         if event.button != 1:
             return
@@ -1142,7 +1152,9 @@ class Trainer:
         pw = self.panel_w
         max_vis = self._max_visible()
         items = self._items()
-        vis_count = min(max_vis, len(items) - self.scroll_offset) if items else 0
+        max_scroll = max(0, len(items) - max_vis)
+        self.scroll_offset = _clamp(self.scroll_offset, 0, max_scroll)
+        vis_count = min(max_vis, max(0, len(items) - self.scroll_offset)) if items else 0
         ph = self.header_h + vis_count * self.row_h + 42
 
         # background
@@ -1410,7 +1422,8 @@ def _p_update_fist_attack(self, dt):
 def _g_deal_damage(self, enemy, base_damage, from_angle=None,
                    knockback_force=0, knockback_dir_x=0, knockback_dir_y=0,
                    can_crit=True, can_stun=True, can_lifesteal=True,
-                   particle_color=None, particle_count=5, source="fist"):
+                   particle_color=None, particle_count=5, source="fist",
+                   magnetize_xp=False):
     t = _TRAINER
     if t:
         base_damage *= t.damage_multiplier
@@ -1420,7 +1433,8 @@ def _g_deal_damage(self, enemy, base_damage, from_angle=None,
         self, enemy, base_damage, from_angle,
         knockback_force, knockback_dir_x, knockback_dir_y,
         can_crit, can_stun, can_lifesteal,
-        particle_color, particle_count, source
+        particle_color, particle_count, source,
+        magnetize_xp=magnetize_xp
     )
 
 
@@ -1438,11 +1452,11 @@ def _b_take_damage(self, damage, *a, **kw):
     return _ORIG["Boss.take_damage"](self, damage, *a, **kw)
 
 
-def _s_update(self, dt, px, py, enemies, msgs):
+def _s_update(self, dt, px, py, enemies, msgs, arena=None):
     t = _TRAINER
     if t and t.no_enemy_spawn:
         return
-    return _ORIG["EnemySpawner.update"](self, dt, px, py, enemies, msgs)
+    return _ORIG["EnemySpawner.update"](self, dt, px, py, enemies, msgs, arena=arena)
 
 
 def _g_enforce_boss_arena(self):
@@ -1489,10 +1503,10 @@ def _patched_run(self):
             break
 
         trainer.handle_events(events)
-        trainer.update(dt)
 
         menu_open = trainer.visible or trainer.console.visible
         sdt = dt * trainer.time_scale
+        trainer.update(sdt if self.state == "playing" else dt)
 
         if self.state in ("language_select", "hero_select", "achievements", "settings", "bestiary"):
             if not menu_open:
@@ -1511,7 +1525,6 @@ def _patched_run(self):
                 self.update_highscores(events)
             self.draw_highscores()
         elif self.state == "playing":
-            trainer.update(sdt)
             if not menu_open:
                 self.update_playing(sdt, events)
             self.draw_playing()

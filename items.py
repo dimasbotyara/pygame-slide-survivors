@@ -59,14 +59,15 @@ class XPOrb:
                 XP_ORB_MAX_SPEED,
                 XP_ORB_SPEED + XP_ORB_ACCELERATION * self.fly_time
             )
-            if dist > 0:
-                self.x += (dx / dist) * self.speed * dt
-                self.y += (dy / dist) * self.speed * dt
-
-            # Подобрано
-            if dist < 15:
+            step = self.speed * dt
+            if dist < 15 or step >= dist - 15:
+                self.x = player_x
+                self.y = player_y
                 self.alive = False
                 return True  # собрано
+            if dist > 0:
+                self.x += (dx / dist) * step
+                self.y += (dy / dist) * step
 
         return False
 
@@ -138,8 +139,10 @@ class DroppedItem:
         # а во время ульта Слайдера подтягивается всё ближнее
         if (self.pulled or (pull and dist < 340)) and dist > 25 and dist > 0:
             pull_speed = 640
-            self.x += (dx / dist) * pull_speed * dt
-            self.y += (dy / dist) * pull_speed * dt
+            step = min(dist, pull_speed * dt)
+            self.x += (dx / dist) * step
+            self.y += (dy / dist) * step
+            dist -= step
 
         if dist < 25:
             self.alive = False
