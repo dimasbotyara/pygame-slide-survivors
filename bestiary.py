@@ -11,9 +11,9 @@ from camera import Camera
 from consumables import TONICS, TONIC_IDS
 from enemies import Enemy, Boss, BOSS_KEYS
 from heroes import HEROES, HERO_KEYS
+from items import DroppedItem
 from settings import (ENEMY_TYPES, BOSS_SPAWN_INTERVAL, EXPLOSION_FUSE,
                       GREEN, PURPLE, RED, CYAN, PLAYER_BASE_HP_REGEN)
-from typography import TextFont
 from upgrades import create_all_upgrades
 from wildlife import RESIDENTS
 from translations import t
@@ -127,6 +127,7 @@ class Bestiary:
         self.filter = 0
         self.cursor = 0
         self._enemies = {}
+        self._pickups = {}
         self._icons = {}
         self._tab_icons = {}
         self.camera = Camera(192, 192)
@@ -178,6 +179,35 @@ class Bestiary:
             bounds = image.get_bounding_rect().inflate(8, 8).clip(image.get_rect())
             self._icons[key] = pygame.transform.smoothscale(image.subsurface(bounds), (40, 40))
         return self._icons[key]
+
+    def pickup(self, key):
+        if key not in self._pickups:
+            self._pickups[key] = DroppedItem(96, 96, key)
+        return self._pickups[key]
+
+    def pickup_image(self, key, seconds=0, scale=4.0):
+        """Render the exact in-game DroppedItem sprite on a 192x192 preview canvas."""
+        item = self.pickup(key)
+        item.x = 96.0
+        item.y = 96.0 + (3.0 * scale if key == 'bomb' else 1.0 * scale if key == 'magnet' else 0.0)
+        item.anim_timer = seconds
+        image = pygame.Surface((192, 192), pygame.SRCALPHA)
+        item.draw(image, self.camera, scale=scale)
+        return image
+
+    def pickup_icon(self, key):
+        """40x40 list icon rendered from the exact in-game DroppedItem sprite."""
+        cache_key = ('temporary', key)
+        if cache_key not in self._tab_icons:
+            item = self.pickup(key)
+            scale = 2.7
+            item.x = 40.0
+            item.y = 40.0 + (3.0 * scale if key == 'bomb' else 1.0 * scale if key == 'magnet' else 0.0)
+            item.anim_timer = 0.0
+            hi = pygame.Surface((80, 80), pygame.SRCALPHA)
+            item.draw(hi, self.camera, scale=scale)
+            self._tab_icons[cache_key] = pygame.transform.smoothscale(hi, (40, 40))
+        return self._tab_icons[cache_key]
 
     # -- per-tab display data --------------------------------------------
     def entry_name(self, key):
@@ -259,27 +289,10 @@ class Bestiary:
         return HEROES[key]['color']
 
     def _mark(self, surface, key, center, scale):
-        """Draw font-independent high-contrast marks for guide entries."""
+        """Draw font-independent high-contrast marks for non-sprite guide entries."""
         tab = TABS[self.tab]
         cx, cy = center
-        if tab == 'temporary':
-            if key in TONICS:
-                stat = TONICS[key].stat
-                abbreviations = {
-                    'armor': 'AR', 'damage': 'DM', 'attack_speed': 'AS',
-                    'crit_chance': 'CR', 'attack_range': 'RG',
-                    'fist_lifesteal': 'LS', 'xp_multiplier': 'XP',
-                    'xp_radius': 'XR', 'slide_turn_speed': 'TR',
-                    'slide_speed': 'SS', 'fist_stun_chance': 'ST',
-                    'slide_damage': 'SD',
-                }
-                label = abbreviations.get(stat, '?')
-            else:
-                label = {'heal': '+', 'magnet': 'M', 'bomb': 'B', 'speed_boost': 'S'}[key]
-            font = TextFont('body', max(10, int(scale * 0.72)))
-            glyph = font.render(label, True, PAPER)
-            surface.blit(glyph, glyph.get_rect(center=center))
-        elif tab == 'hero_upgrades':
+        if tab == 'hero_upgrades':
             r = scale * 0.62
             points = []
             for i in range(10):
@@ -311,10 +324,13 @@ class Bestiary:
             ])
 
     def entry_icon(self, key):
-        """40x40 list icon for the current tab (enemies reuse the live sprite)."""
-        if TABS[self.tab] == 'enemies':
+        """40x40 list icon for the current tab (enemies and pickups reuse live sprites)."""
+        tab = TABS[self.tab]
+        if tab == 'enemies':
             return self.icon(key)
-        cache_key = (TABS[self.tab], key)
+        if tab == 'temporary':
+            return self.pickup_icon(key)
+        cache_key = (tab, key)
         if cache_key not in self._tab_icons:
             color = self.entry_color(key)
             surface = pygame.Surface((40, 40), pygame.SRCALPHA)
@@ -328,8 +344,11 @@ class Bestiary:
 
     def entry_preview(self, key, seconds=0, warning=False):
         """192x192 detail preview for the current tab."""
-        if TABS[self.tab] == 'enemies':
+        tab = TABS[self.tab]
+        if tab == 'enemies':
             return self.image(key, seconds, warning)
+        if tab == 'temporary':
+            return self.pickup_image(key, seconds)
         color = self.entry_color(key)
         surface = pygame.Surface((192, 192), pygame.SRCALPHA)
         cx, cy = 96, 96

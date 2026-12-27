@@ -150,14 +150,15 @@ class DroppedItem:
 
         return None
 
-    def draw(self, screen, camera):
+    def draw(self, screen, camera, scale=1.0):
         if not self.alive:
             return
 
         sx, sy = camera.apply(self.x, self.y)
         sx, sy = int(sx), int(sy)
 
-        if getattr(camera, "culling_enabled", True) and (sx < -20 or sx > SCREEN_WIDTH + 20 or sy < -20 or sy > SCREEN_HEIGHT + 20):
+        margin = max(20, int(round(20 * scale)))
+        if getattr(camera, "culling_enabled", True) and (sx < -margin or sx > SCREEN_WIDTH + margin or sy < -margin or sy > SCREEN_HEIGHT + margin):
             return
 
         # Мигание перед исчезновением
@@ -166,58 +167,69 @@ class DroppedItem:
                 return
 
         # Подпрыгивание
-        bob = math.sin(self.anim_timer * 3) * 3
+        bob = math.sin(self.anim_timer * 3) * 3 * scale
 
         # Рисуем предмет в зависимости от типа
         if self.item_type in TONICS:
             center = sx, int(sy + bob)
-            pygame.draw.circle(screen, (27, 29, 44), center, 12)
-            pygame.draw.circle(screen, self.color, center, 12, 2)
-            icon = tonic_icon(self.item_type)
+            radius = max(1, round(12 * scale))
+            border = max(1, round(2 * scale))
+            pygame.draw.circle(screen, (27, 29, 44), center, radius)
+            pygame.draw.circle(screen, self.color, center, radius, border)
+            icon = tonic_icon(self.item_type, max(8, round(16 * scale)))
             screen.blit(icon, icon.get_rect(center=center))
         elif self.item_type == "heal":
             # Крестик
-            pygame.draw.rect(screen, self.color,
-                           (sx - 3, int(sy - 8 + bob), 6, 16))
-            pygame.draw.rect(screen, self.color,
-                           (sx - 8, int(sy - 3 + bob), 16, 6))
-            pygame.draw.rect(screen, self.secondary_color,
-                           (sx - 3, int(sy - 8 + bob), 6, 16), 1)
-            pygame.draw.rect(screen, self.secondary_color,
-                           (sx - 8, int(sy - 3 + bob), 16, 6), 1)
+            border = max(1, round(scale))
+            vert = (sx - round(3 * scale), int(sy - round(8 * scale) + bob),
+                    round(6 * scale), round(16 * scale))
+            horiz = (sx - round(8 * scale), int(sy - round(3 * scale) + bob),
+                     round(16 * scale), round(6 * scale))
+            pygame.draw.rect(screen, self.color, vert)
+            pygame.draw.rect(screen, self.color, horiz)
+            pygame.draw.rect(screen, self.secondary_color, vert, border)
+            pygame.draw.rect(screen, self.secondary_color, horiz, border)
 
         elif self.item_type == "magnet":
             # U-образный магнит
-            pygame.draw.arc(screen, self.color,
-                          (sx - 8, int(sy - 8 + bob), 16, 16),
-                          0, math.pi, 3)
-            pygame.draw.line(screen, RED,
-                           (sx - 8, int(sy + bob)), (sx - 8, int(sy + 6 + bob)), 3)
-            pygame.draw.line(screen, BLUE,
-                           (sx + 8, int(sy + bob)), (sx + 8, int(sy + 6 + bob)), 3)
+            r = max(1, round(8 * scale))
+            lw = max(1, round(3 * scale))
+            cy = int(sy + bob)
+            pygame.draw.circle(screen, self.color, (sx, cy), r, lw,
+                               draw_top_left=True, draw_top_right=True)
+            prong_len = max(1, round(6 * scale))
+            pygame.draw.rect(screen, RED, (sx - r, cy, lw, prong_len))
+            pygame.draw.rect(screen, BLUE, (sx + r - lw, cy, lw, prong_len))
 
         elif self.item_type == "bomb":
             # Бомба (круг + фитиль)
-            pygame.draw.circle(screen, self.color, (sx, int(sy + bob)), 8)
-            pygame.draw.circle(screen, self.secondary_color, (sx, int(sy + bob)), 8, 2)
+            r = max(1, round(8 * scale))
+            bw = max(1, round(2 * scale))
+            cy = int(sy + bob)
+            pygame.draw.circle(screen, self.color, (sx, cy), r)
+            pygame.draw.circle(screen, self.secondary_color, (sx, cy), r, bw)
             spark = int(self.anim_timer * 8) % 2
             spark_color = YELLOW if spark else ORANGE
-            pygame.draw.line(screen, DARK_GRAY,
-                           (sx + 3, int(sy - 7 + bob)), (sx + 6, int(sy - 12 + bob)), 2)
-            pygame.draw.circle(screen, spark_color, (sx + 6, int(sy - 12 + bob)), 3)
+            fuse_start = (sx + round(3 * scale), cy - round(7 * scale))
+            fuse_end = (sx + round(6 * scale), cy - round(12 * scale))
+            pygame.draw.line(screen, DARK_GRAY, fuse_start, fuse_end, bw)
+            pygame.draw.circle(screen, spark_color, fuse_end, max(1, round(3 * scale)))
 
         elif self.item_type == "speed_boost":
             # Молния
             points = [
-                (sx - 4, int(sy - 10 + bob)),
-                (sx + 2, int(sy - 2 + bob)),
-                (sx - 1, int(sy - 2 + bob)),
-                (sx + 4, int(sy + 10 + bob)),
-                (sx - 2, int(sy + 2 + bob)),
-                (sx + 1, int(sy + 2 + bob)),
+                (sx + round(px * scale), int(sy + round(py * scale) + bob))
+                for px, py in (
+                    (-4, -10),
+                    (2, -2),
+                    (-1, -2),
+                    (4, 10),
+                    (-2, 2),
+                    (1, 2),
+                )
             ]
             pygame.draw.polygon(screen, self.color, points)
-            pygame.draw.polygon(screen, self.secondary_color, points, 1)
+            pygame.draw.polygon(screen, self.secondary_color, points, max(1, round(scale * 0.75)))
 
 
 def roll_drop(player_luck_bonus=0):

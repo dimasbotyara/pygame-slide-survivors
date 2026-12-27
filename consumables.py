@@ -31,7 +31,7 @@ TONIC_IDS = tuple(TONICS)
 TONIC_BY_STAT = {tonic.stat: key for key, tonic in TONICS.items()}
 
 
-@lru_cache(maxsize=32)
-def tonic_icon(key):
+@lru_cache(maxsize=64)
+def tonic_icon(key, size=16):
     tonic = TONICS[key]
-    return face('emoji', 16).render(tonic.icon, True, tonic.color)
+    return face('emoji', size).render(tonic.icon, True, tonic.color)
