@@ -1,4 +1,5 @@
 """Complete bilingual guide, real previews, navigation and live data regressions."""
+import math
 import os
 from pathlib import Path
 import random
@@ -204,6 +205,61 @@ class BestiaryTests(unittest.TestCase):
                     self.assertLessEqual(484 + 24 * len(list(word_lines(ui.body, desc, 746))), 628)
                     self.assertLess(ui.font_medium.size(b.entry_name(key))[0], 1200)
             self.assertLess(ui.mono.size(t('GUIDE_HINT'))[0], 1140)
+
+    def test_temporary_entries_render_exact_in_game_pickup_sprites(self):
+        from consumables import TONICS
+        from items import DroppedItem
+        from settings import BLUE, RED, YELLOW
+
+        b = self.guide
+        b.tab = TABS.index('temporary')
+        rng_before = random.getstate()
+
+        for key in TEMPORARY_KEYS:
+            with self.subTest(key=key):
+                icon = b.entry_icon(key)
+                self.assertIs(icon, b.entry_icon(key))
+                self.assertEqual(icon.get_size(), (40, 40))
+                self.assertGreater(icon.get_bounding_rect().w, 0)
+
+                preview_0 = b.entry_preview(key, seconds=0.0)
+                preview_1 = b.entry_preview(key, seconds=0.5)
+                self.assertEqual(preview_0.get_size(), (192, 192))
+                # Live bobbing animation moves the sprite between t=0 and t=0.5.
+                self.assertNotEqual(
+                    pygame.image.tobytes(preview_0, 'RGBA'),
+                    pygame.image.tobytes(preview_1, 'RGBA'),
+                )
+
+                # Preview must match a live DroppedItem rendered at the same scale.
+                expected = pygame.Surface((192, 192), pygame.SRCALPHA)
+                item = DroppedItem(96, 96, key)
+                item.y = 96.0 + (12.0 if key == 'bomb' else 4.0 if key == 'magnet' else 0.0)
+                item.anim_timer = 0.0
+                item.draw(expected, b.camera, scale=4.0)
+                self.assertEqual(
+                    pygame.image.tobytes(preview_0, 'RGBA'),
+                    pygame.image.tobytes(expected, 'RGBA'),
+                )
+
+                if key in TONICS:
+                    # Tonics render the dark (27, 29, 44) disc with colored ring & emoji.
+                    self.assertEqual(preview_0.get_at((96, 48))[:3], TONICS[key].color)
+
+        # Classic pickups show their distinct in-game details (magnet prongs, bomb spark).
+        magnet = b.entry_preview('magnet', seconds=0.0)
+        magnet_colors = {
+            magnet.get_at((x, y))[:3]
+            for x in range(60, 136, 4)
+            for y in range(96, 130, 4)
+            if magnet.get_at((x, y))[3] > 0
+        }
+        self.assertIn(RED, magnet_colors)
+        self.assertIn(BLUE, magnet_colors)
+
+        bomb_spark = b.entry_preview('bomb', seconds=1 / 8)
+        self.assertEqual(bomb_spark.get_at((96 + 24, 108 - 48 + round(math.sin(3 / 8) * 12)))[:3], YELLOW)
+        self.assertEqual(random.getstate(), rng_before)
 
     def test_lobby_button_click_is_mapped_at_1440_by_900(self):
         g = self.game
