@@ -84,7 +84,8 @@ class Player:
         self.bindings = dict(BINDINGS)
         self.hero_data = hero_data
 
-        self.max_hp = hero_data["base_hp"]
+        self.base_hp = hero_data["base_hp"]
+        self.max_hp = self.base_hp
         self.hp = self.max_hp
         self.base_speed = hero_data["base_speed"]
         self.size = PLAYER_BASE_SIZE
@@ -101,7 +102,7 @@ class Player:
             "target_count": 0,
             "fist_combo_hits": 0, "fist_lifesteal": hero_data["lifesteal"], "fist_stun_chance": 0,
             "fist_rage": 0, "fist_ground_slam": 0, "fist_counter_attack": 0,
-            "fist_arc_bonus": 0, "fist_wave": 0, "fist_xp_pull": 0,
+            "fist_arc_bonus": hero_data.get("fist_arc_bonus", 0), "fist_wave": 0, "fist_xp_pull": 0,
             "slide_speed": 0, "slide_duration": 0, "slide_cooldown": 0,
             "slide_damage": 0, "slide_knockback_radius": 0,
             "slide_charges": max(0, hero_data["slide_charges"] - 1),
@@ -132,6 +133,9 @@ class Player:
         self.total_slides_count = 0
         self.shield_hp = 0.0
         self.shield_regen_timer = 0.0
+        self.shield_absorbed = False
+        self.shield_broken = False
+        self.last_damage_taken = 0.0
         self.adrenaline_timer = 0.0
         self.adrenaline_active = False
         self.orbital_blades_angle = 0.0
@@ -144,8 +148,8 @@ class Player:
         self.is_sliding = False
         self.slide_timer = 0.0
         self.slide_cooldown_timer = 0.0
-        self.slide_charges = 1
-        self.slide_max_charges = 1
+        self.slide_max_charges = self.get_slide_max_charges()
+        self.slide_charges = self.slide_max_charges
         self.slide_direction_x = 0.0
         self.slide_direction_y = 0.0
         self.slide_current_speed = 0.0
@@ -190,6 +194,7 @@ class Player:
 
         # Shockwave & electric
         self.shockwaves = []
+        self.shockwave_hits = {}
         self.electric_trails = []
 
         # Движение
@@ -243,22 +248,23 @@ class Player:
         return SHADOW_PASSIVE_TEMP_BONUS if self.hero_id == "shadow" else 0.0
 
     def get_max_hp(self):
-        return PLAYER_BASE_HP + self.stats["max_hp"]
+        return self.base_hp + self.stats["max_hp"] + self.stats.get("giant_growth", 0) * 40
 
     def get_move_speed(self):
-        base = PLAYER_BASE_SPEED * (1 + self.stats["move_speed"] / 100)
+        base = self.base_speed * (1 + self.stats["move_speed"] / 100)
         if self.speed_boost_timer > 0:
             base *= self.speed_boost_multiplier
         # Адреналин — бонус скорости после получения урона
         if self.adrenaline_timer > 0 and self.stats.get("adrenaline", 0) > 0:
-            base *= 1.0 + 0.15 * self.stats["adrenaline"]
+            base *= 1.0 + 0.30 * self.stats["adrenaline"]
         return base
 
     def get_xp_radius(self):
         return XP_PICKUP_RADIUS_BASE * (1 + self.effective_stat("xp_radius") / 100)
 
     def get_fist_damage(self):
-        base = FIST_BASE_DAMAGE * (1 + self.effective_stat("damage") / 100)
+        base = (FIST_BASE_DAMAGE * self.hero_data.get("fist_damage_mult", 1.0)
+                * (1 + self.effective_stat("damage") / 100))
         # Врождённая пассивка Браулера: чем больше прогресс уровня, тем выше урон
         if self.hero_id == "brawler":
             progress = min(1.0, self.xp / self.xp_to_next) if self.xp_to_next else 0.0
@@ -284,7 +290,9 @@ class Player:
         return base
 
     def get_fist_range(self):
-        return FIST_BASE_RANGE * (1 + self.effective_stat("attack_range") / 100)
+        return (FIST_BASE_RANGE
+                * (1 + self.effective_stat("attack_range") / 100)
+                * (1 + self.stats.get("giant_growth", 0) * 0.20))
 
     def get_fist_combo_max(self):
         return FIST_COMBO_HITS + self.stats["fist_combo_hits"]
@@ -327,13 +335,16 @@ class Player:
         return base * FIST_COMBO_RANGE_MULTIPLIERS[-1]
 
     def get_slide_initial_speed(self):
-        return self.get_move_speed() * SLIDE_INITIAL_SPEED_MULTIPLIER * (1 + self.effective_stat("slide_speed") / 100)
+        return (self.get_move_speed() * SLIDE_INITIAL_SPEED_MULTIPLIER
+                * self.hero_data.get("slide_speed_mult", 1.0)
+                * (1 + self.effective_stat("slide_speed") / 100))
 
     def get_slide_duration(self):
         return SLIDE_DURATION * (1 + self.stats["slide_duration"] / 100)
 
     def get_slide_cooldown(self):
-        return SLIDE_COOLDOWN * max(0.1, (1 - self.stats["slide_cooldown"] / 100))
+        return (SLIDE_COOLDOWN * self.hero_data.get("slide_cooldown_mult", 1.0)
+                * max(0.1, (1 - self.stats["slide_cooldown"] / 100)))
 
     def get_slide_knockback_damage(self):
         base = (SLIDE_BASE_KNOCKBACK_DAMAGE
@@ -359,7 +370,7 @@ class Player:
         return self.effective_stat("crit_chance") + self.stats["luck"]
 
     def get_crit_multiplier(self):
-        return 1.0 + self.stats["crit_multiplier"] / 100
+        return max(1.0, self.stats["crit_multiplier"] / 100)
 
     def get_xp_multiplier(self):
         return 1.0 + self.effective_stat("xp_multiplier") / 100
@@ -434,10 +445,15 @@ class Player:
                                for r, lt, mlt in self.level_up_rings
                                if lt - dt > 0 and r + LEVEL_UP_RING_SPEED * dt < LEVEL_UP_RING_MAX_RADIUS]
 
-        # Shockwaves
-        self.shockwaves = [(wx, wy, wr + SHOCKWAVE_SPEED * dt, wmr, wd)
-                           for wx, wy, wr, wmr, wd in self.shockwaves
-                           if wr + SHOCKWAVE_SPEED * dt < wmr]
+        # Shockwaves (обновляем радиус на месте, чтобы сохранять идентичность волны)
+        alive_waves = []
+        for wave in self.shockwaves:
+            wave[2] += SHOCKWAVE_SPEED * dt
+            if wave[2] < wave[3]:
+                alive_waves.append(wave)
+            else:
+                self.shockwave_hits.pop(id(wave), None)
+        self.shockwaves = alive_waves
 
         # Electric trails
         self.electric_trails = [(tx, ty, tt - dt)
@@ -559,15 +575,20 @@ class Player:
 
     def stop_slide(self):
         was_fast = self.is_slide_knockback_active()
+        shockwave_damage = (
+            self.get_slide_knockback_damage() * SHOCKWAVE_DAMAGE_MULTIPLIER * self.stats["slide_shockwave"]
+            if self.stats["slide_shockwave"] > 0 and was_fast else 0.0
+        )
         self.is_sliding = False
         self.slide_timer = 0.0
         self.slide_current_speed = 0.0
         self.slide_needs_repress = True
         if self.stats["slide_invincibility_after"] > 0:
             self.slide_invincible_after_timer = self.stats["slide_invincibility_after"]
-        if self.stats["slide_shockwave"] > 0 and was_fast:
-            damage = self.get_slide_knockback_damage() * SHOCKWAVE_DAMAGE_MULTIPLIER * self.stats["slide_shockwave"]
-            self.shockwaves.append((self.x, self.y, 0, SHOCKWAVE_RADIUS, damage))
+        if shockwave_damage > 0:
+            wave = [self.x, self.y, 0.0, SHOCKWAVE_RADIUS, shockwave_damage]
+            self.shockwaves.append(wave)
+            self.shockwave_hits[id(wave)] = set()
 
     def update_slide(self, dt, mx, my):
         self.slide_timer += dt
@@ -736,6 +757,9 @@ class Player:
 
     # ── Урон ──
     def take_damage(self, damage):
+        self.last_damage_taken = 0.0
+        self.shield_absorbed = False
+        self.shield_broken = False
         # The cinematic cast is a committed, protected animation window; hits
         # are ignored outright so shields/thorns/status effects are untouched.
         if self.ult_cast_timer > 0:
@@ -757,19 +781,22 @@ class Player:
         self.shield_regen_timer = 0.0
 
         # Энерго-щит гасит урон первей HP
-        self.shield_absorbed = False
         if self.shield_hp > 0:
             self.shield_absorbed = True
             if damage <= self.shield_hp:
                 self.shield_hp -= damage
+                self.shield_broken = (self.shield_hp <= 0)
+                self.invincible_timer = PLAYER_INVINCIBILITY_AFTER_HIT + self.stats["hit_grace"]
                 # Ядовитые шипы + обычные шипы
                 return self.stats["thorns"] + self.stats.get("poison_thorns", 0) * 8
             else:
                 damage -= self.shield_hp
                 self.shield_hp = 0
+                self.shield_broken = True
 
         actual_damage = max(1, damage - self.get_armor())
         self.hp -= actual_damage
+        self.last_damage_taken = actual_damage
         self.invincible_timer = PLAYER_INVINCIBILITY_AFTER_HIT + self.stats["hit_grace"]
         self.flash_timer = self.invincible_timer
         # Ядовитые шипы наносят 8 урона за уровень + обычные шипы

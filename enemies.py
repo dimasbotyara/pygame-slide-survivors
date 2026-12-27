@@ -87,6 +87,7 @@ class Enemy:
         self.alive = True
         self.hit_cooldown = 0.0
         self.flash_timer = 0.0
+        self.slow_factor = 1.0
         self.is_ghost = (self.archetype == "ghost")
         self.is_boss = False
         self.no_despawn = False  # не деспавнить
@@ -106,11 +107,11 @@ class Enemy:
         self.anim_timer += dt
 
         if self.hit_cooldown > 0:
-            self.hit_cooldown -= dt
+            self.hit_cooldown = max(0.0, self.hit_cooldown - dt)
         if self.flash_timer > 0:
-            self.flash_timer -= dt
+            self.flash_timer = max(0.0, self.flash_timer - dt)
         if self.revive_timer > 0:
-            self.revive_timer -= dt
+            self.revive_timer = max(0.0, self.revive_timer - dt)
 
         # Направление к игроку
         dx = player_x - self.x
@@ -185,6 +186,8 @@ class Enemy:
                 current_speed *= .8 + .2 * math.sin(self.anim_timer * 3)
             elif self.enemy_type == 'thorn_stag' and self.is_sprinting:
                 current_speed *= 1.1
+        current_speed *= self.slow_factor
+        self.slow_factor = 1.0
         self.speed = current_speed
         if should_move and self.windup_left <= 0:
             if self.on_ice:
@@ -246,6 +249,7 @@ class Enemy:
     def take_damage(self, damage, from_angle=None):
         """Получить урон. from_angle — откуда пришла атака (для щитовика)"""
         # Щитовик блокирует атаки спереди
+        blocked = False
         if self.shield_arc > 0 and from_angle is not None:
             angle_diff = from_angle - self.shield_angle
             while angle_diff > math.pi:
@@ -258,10 +262,10 @@ class Enemy:
             # shield_angle — это угол ОТ врага К игроку
             if abs(angle_diff) < math.radians(self.shield_arc / 2):
                 damage *= 0.2  # 80% блок щитом
-                self.flash_timer = 0.05
+                blocked = True
 
         self.hp -= damage
-        self.flash_timer = 0.15
+        self.flash_timer = 0.05 if blocked else 0.15
 
         if self.hp <= 0:
             self.hp = 0
@@ -449,7 +453,7 @@ class Enemy:
             points.append((sx+12-i*4, sy+8 + int(math.sin(self.anim_timer*4+i)*2) - (3 if i%2 else 0)))
         pygame.draw.polygon(screen, (83, 145, 163), points)
         inner = [(sx+(x-sx)*.8, sy+(y-sy)*.8-1) for x,y in points]
-        pygame.draw.polygon(screen, (235, 255, 255) if self.flash_timer else (171, 224, 229), inner)
+        pygame.draw.polygon(screen, (235, 255, 255) if self.flash_timer > 0 else (171, 224, 229), inner)
         pygame.draw.arc(screen, (239, 255, 255), (sx-8, sy-11, 13, 10), .4, 2.7, 2)
         for x in (-4, 4):
             pygame.draw.ellipse(screen, (35, 64, 84), (sx+x-2, sy-4, 4, 6))

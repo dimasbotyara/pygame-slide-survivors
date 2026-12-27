@@ -209,18 +209,16 @@ class DamageNumber:
         else:
             font = font_small
 
-        # Тень
+        # Тень и текст
         shadow_surface = font.render(text, True, BLACK)
-        screen.blit(shadow_surface, (int(sx) + 1, int(sy) + 1))
-
-        # Текст
         text_surface = font.render(text, True, self.color)
         if self.lifetime < 0.3:
             # Затухание через смешивание с фоном
-            alpha = int(255 * (self.lifetime / 0.3))
+            alpha = max(0, int(255 * (self.lifetime / 0.3)))
             text_surface.set_alpha(alpha)
             shadow_surface.set_alpha(alpha)
 
+        screen.blit(shadow_surface, (int(sx) + 1, int(sy) + 1))
         screen.blit(text_surface, (int(sx), int(sy)))
 
 
@@ -258,7 +256,13 @@ class GameMessage:
                 line = candidate
         lines.append(line)
         height = 24+len(lines)*23
-        accent, panel, edge, text_color = palette or (self.color, (15, 24, 37), (54, 73, 91), (233, 242, 246))
+        if isinstance(palette, dict):
+            accent = palette.get('accent', self.color)
+            panel = palette.get('panel', (15, 24, 37))
+            edge = palette.get('edge', (54, 73, 91))
+            text_color = palette.get('text', (233, 242, 246))
+        else:
+            accent, panel, edge, text_color = palette or (self.color, (15, 24, 37), (54, 73, 91), (233, 242, 246))
         card = pygame.Surface((550, height), pygame.SRCALPHA)
         pygame.draw.rect(card, (*panel, 240), card.get_rect(), border_radius=9)
         pygame.draw.rect(card, edge, card.get_rect(), 1, border_radius=9)

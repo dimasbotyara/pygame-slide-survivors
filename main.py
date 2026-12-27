@@ -235,6 +235,7 @@ class Game:
             self.camera.shake_enabled = cfg.get('screen_shake')
             if not self.camera.shake_enabled:
                 self.camera.shake_timer = 0
+                self.camera.shake_intensity = 0
                 self.camera.shake_offset_x = self.camera.shake_offset_y = 0
             if not cfg.get('screen_flashes'):
                 self.camera.flash_timer = 0
@@ -669,9 +670,9 @@ class Game:
                 self.game_over_selection = hovered
             if key is None:
                 continue
-            if key == pygame.K_UP:
+            if key in (pygame.K_UP, pygame.K_w):
                 self.game_over_selection = (self.game_over_selection - 1) % 2
-            elif key == pygame.K_DOWN:
+            elif key in (pygame.K_DOWN, pygame.K_s):
                 self.game_over_selection = (self.game_over_selection + 1) % 2
             elif key == pygame.K_RETURN:
                 if self.game_over_selection == 0:
@@ -700,9 +701,9 @@ class Game:
                 um.selected_index = hovered
             if key is None:
                 continue
-            if key == pygame.K_LEFT:
+            if key in (pygame.K_LEFT, pygame.K_a):
                 um.selected_index = (um.selected_index - 1) % len(um.choices)
-            elif key == pygame.K_RIGHT:
+            elif key in (pygame.K_RIGHT, pygame.K_d):
                 um.selected_index = (um.selected_index + 1) % len(um.choices)
             elif key == pygame.K_RETURN:
                 self._apply_upgrade_choice(um.selected_index)
@@ -809,9 +810,14 @@ class Game:
 
         # Передать сообщения от спавнера
         for msg in self.game_messages:
-            color = RED if "БОСС" in msg else YELLOW
+            is_boss_msg = (
+                msg in (t("MSG_BOSS_SPAWNED"), t("BOSS_PHASE_2"))
+                or "БОСС" in msg
+                or "BOSS" in msg.upper()
+            )
+            color = RED if is_boss_msg else YELLOW
             self.particle_manager.add_message(msg, color)
-            if "БОСС" in msg:
+            if is_boss_msg:
                 self.camera.add_shake(SHAKE_BOSS_SPAWN)
 
         # Обновить список живых боссов
@@ -819,6 +825,9 @@ class Game:
             e for e in self.enemies
             if getattr(e, 'is_boss', False) and e.alive
         ]
+
+        # Замедление от аур (применяется до расчёта скорости и перемещения врагов)
+        self.apply_aura_slow(dt)
 
         # Обновить врагов
         self.update_enemies(dt)
@@ -841,6 +850,7 @@ class Game:
         self.check_counter_attack()
         self.check_enemy_attacks(dt)
         self.check_shockwave_damage()
+        self.check_orbital_blades()
         self.check_electric_trail_damage(dt)
 
         # XP притягивание от кулаков
@@ -855,7 +865,6 @@ class Game:
         # Ауры
         self.pulse_auras.update(dt, self.player, self.enemies, self.deal_damage_to_enemy)
         self.apply_aura_damage(dt)
-        self.apply_aura_slow(dt)
 
         # Деспавн далёких объектов
         self.despawn_far_enemies()
@@ -1634,7 +1643,14 @@ class Game:
                 continue
 
             enemy.on_ice = bool(self.ice_trail.patches) and self.ice_trail.covers(enemy)
-            enemy.update(dt, self.player.x, self.player.y, neighbors)
+            if getattr(enemy, 'is_boss', False):
+                phase_msgs = []
+                enemy.update(dt, self.player.x, self.player.y, neighbors, phase_msgs)
+                for msg in phase_msgs:
+                    self.particle_manager.add_message(msg, RED)
+                    self.camera.add_shake(SHAKE_BOSS_SPAWN)
+            else:
+                enemy.update(dt, self.player.x, self.player.y, neighbors)
             neighbors.update(enemy)
             self.check_habitat(enemy)
 
@@ -1700,16 +1716,24 @@ class Game:
                 dist = math.sqrt(dx * dx + dy * dy)
 
                 if dist < self.player.size + proj.size:
-                    thorns = self.player.take_damage(proj.damage)
+                    self.player.take_damage(proj.damage)
                     proj.alive = False
 
-                    if self.player.hp > 0:
+                    if self.player.shield_broken:
+                        self.particle_manager.spawn_shield_break_particles(
+                            self.player.x, self.player.y
+                        )
+                    elif self.player.shield_absorbed:
+                        self.particle_manager.spawn_hit_particles(
+                            self.player.x, self.player.y, CYAN, count=5
+                        )
+                    if self.player.last_damage_taken > 0 and self.player.hp > 0:
                         self.particle_manager.spawn_hit_particles(
                             self.player.x, self.player.y, RED
                         )
                         self.particle_manager.add_damage_number(
                             self.player.x, self.player.y,
-                            proj.damage, color=RED
+                            self.player.last_damage_taken, color=RED
                         )
                         self.camera.add_shake(SHAKE_PLAYER_HIT)
 
@@ -1739,6 +1763,19 @@ class Game:
         # Нанести урон
         killed = enemy.take_damage(damage, from_angle)
         self.player.damage_dealt += damage
+
+        # Палач — мгновенная казнь ослабленных обычных врагов
+        exec_threshold = self.player.stats.get("executioner_chance", 0)
+        if (not killed and exec_threshold > 0
+                and not getattr(enemy, 'is_boss', False)
+                and enemy.max_hp > 0
+                and (enemy.hp / enemy.max_hp) * 100 < min(45, exec_threshold)):
+            enemy.hp = 0
+            enemy.alive = False
+            if enemy.explode_damage > 0:
+                enemy.should_explode = True
+            killed = True
+            self.particle_manager.spawn_executioner_particles(enemy.x, enemy.y)
 
         # Откидывание
         if knockback_force > 0:
@@ -1885,6 +1922,17 @@ class Game:
                 particle_count=p_count, particle_color=p_color,
                 source="fist"
             )
+
+            # Двойной удар — шанс повторить удар кулаком по цели
+            double_chance = self.player.stats.get("double_impact_chance", 0)
+            if not killed and enemy.alive and double_chance > 0 and random.random() * 100 < double_chance:
+                self.deal_damage_to_enemy(
+                    enemy, base_damage, from_angle,
+                    knockback_force=knockback * 0.5,
+                    knockback_dir_x=kb_dx, knockback_dir_y=kb_dy,
+                    particle_count=p_count, particle_color=YELLOW,
+                    source="fist"
+                )
 
             self.player.record_fist_contact(enemy)
             targets_hit += 1
@@ -2151,6 +2199,7 @@ class Game:
         """Проверить урон от ударных волн при остановке скольжения"""
         for wave in self.player.shockwaves:
             wx, wy, wr, wmr, wd = wave
+            hit_set = self.player.shockwave_hits.setdefault(id(wave), set())
 
             for enemy in self.enemies:
                 if not enemy.alive:
@@ -2168,12 +2217,10 @@ class Game:
                     continue
 
                 # Проверить, не ударяли ли уже этого врага этой волной
-                wave_id = id(wave)
-                if not hasattr(enemy, '_hit_waves'):
-                    enemy._hit_waves = set()
-                if wave_id in enemy._hit_waves:
+                eid = id(enemy)
+                if eid in hit_set:
                     continue
-                enemy._hit_waves.add(wave_id)
+                hit_set.add(eid)
 
                 # Направление откидывания
                 if dist > 0:
@@ -2190,6 +2237,51 @@ class Game:
                     particle_color=PURPLE, particle_count=4,
                     source="shockwave"
                 )
+
+    # ================================================================
+    # ОРБИТАЛЬНЫЕ КЛИНКИ
+    # ================================================================
+    def check_orbital_blades(self):
+        """Проверить столкновения вращающихся орбитальных клинков с врагами"""
+        blade_count = int(self.player.stats.get("orbital_blade_count", 0))
+        if blade_count <= 0:
+            return
+
+        orbit_r = self.player.size + 28
+        blade_radius = 12
+        blade_damage = self.player.get_fist_damage() * 0.75
+
+        for i in range(blade_count):
+            angle = self.player.orbital_blades_angle + (i * math.pi * 2 / blade_count)
+            bx = self.player.x + math.cos(angle) * orbit_r
+            by = self.player.y + math.sin(angle) * orbit_r
+
+            for enemy in self.enemies:
+                if not enemy.alive:
+                    continue
+                eid = id(enemy)
+                if self.player.orbital_blade_hit_enemies.get(eid, 0) > 0:
+                    continue
+
+                dx = enemy.x - bx
+                dy = enemy.y - by
+                dist = math.sqrt(dx * dx + dy * dy)
+                if dist > blade_radius + enemy.size:
+                    continue
+
+                p_dx = enemy.x - self.player.x
+                p_dy = enemy.y - self.player.y
+                p_dist = math.hypot(p_dx, p_dy) or 1.0
+                self.deal_damage_to_enemy(
+                    enemy, blade_damage, None,
+                    knockback_force=120,
+                    knockback_dir_x=p_dx / p_dist, knockback_dir_y=p_dy / p_dist,
+                    can_stun=False, can_lifesteal=False,
+                    particle_color=CYAN, particle_count=4,
+                    source="orbital"
+                )
+                self.particle_manager.spawn_orbital_blade_hit(enemy.x, enemy.y)
+                self.player.orbital_blade_hit_enemies[eid] = 0.35
 
     # ================================================================
     # ЭЛЕКТРИЧЕСКИЙ СЛЕД
@@ -2217,6 +2309,7 @@ class Game:
 
                 if dist < current_radius + enemy.size:
                     killed = enemy.take_damage(damage_per_frame)
+                    self.player.damage_dealt += damage_per_frame
 
                     # Периодические молнии (визуал)
                     if random.random() < 0.03:
@@ -2250,20 +2343,29 @@ class Game:
                 # Шипы — ответный урон
                 if thorns_damage > 0:
                     killed = enemy.take_damage(thorns_damage)
+                    self.player.damage_dealt += thorns_damage
                     self.particle_manager.add_damage_number(
                         enemy.x, enemy.y, thorns_damage, color=GRAY
                     )
                     if killed:
                         self.on_enemy_killed(enemy)
 
-                # Визуал получения урона
-                if self.player.flash_timer > 0:
+                # Визуал получения урона / срабатывания щита
+                if self.player.shield_broken:
+                    self.particle_manager.spawn_shield_break_particles(
+                        self.player.x, self.player.y
+                    )
+                elif self.player.shield_absorbed:
+                    self.particle_manager.spawn_hit_particles(
+                        self.player.x, self.player.y, CYAN, count=5
+                    )
+                if self.player.last_damage_taken > 0:
                     self.particle_manager.spawn_hit_particles(
                         self.player.x, self.player.y, RED, count=8
                     )
                     self.particle_manager.add_damage_number(
                         self.player.x, self.player.y,
-                        enemy.damage, color=RED
+                        self.player.last_damage_taken, color=RED
                     )
                     self.camera.add_shake(SHAKE_PLAYER_HIT)
 
@@ -2275,7 +2377,12 @@ class Game:
         # Врождённая пассивка Спарка: шанс примагнить опыт и предмет с убийства
         if not magnetize_xp and self.player.hero_id == "spark":
             magnetize_xp = random.random() * 100 < SPARK_PASSIVE_MAGNET_CHANCE
+        prev_kills = self.player.enemies_killed
         self.player.enemies_killed += 1
+        heal_per_50 = self.player.stats.get("heal_on_kills", 0)
+        if heal_per_50 > 0 and (self.player.enemies_killed // 50) > (prev_kills // 50):
+            self.player.heal(heal_per_50)
+            self.particle_manager.spawn_heal_particles(self.player.x, self.player.y, count=6)
         self.player.add_combo()
         self.player.gain_ult_charge(3.0 + self.player.stats["ult_per_kill"])
 
@@ -2351,11 +2458,21 @@ class Game:
 
         if dist < radius + self.player.size:
             self.player.take_damage(damage)
-            self.particle_manager.add_damage_number(
-                self.player.x, self.player.y, damage, color=ORANGE
-            )
+            if self.player.shield_broken:
+                self.particle_manager.spawn_shield_break_particles(
+                    self.player.x, self.player.y
+                )
+            elif self.player.shield_absorbed:
+                self.particle_manager.spawn_hit_particles(
+                    self.player.x, self.player.y, CYAN, count=5
+                )
+            if self.player.last_damage_taken > 0:
+                self.particle_manager.add_damage_number(
+                    self.player.x, self.player.y,
+                    self.player.last_damage_taken, color=ORANGE
+                )
             # Откинуть игрока от взрыва
-            if dist > 0:
+            if dist > 0 and (self.player.last_damage_taken > 0 or self.player.shield_absorbed):
                 push_force = 300
                 self.player.velocity_x += (dx / dist) * push_force
                 self.player.velocity_y += (dy / dist) * push_force
@@ -2414,11 +2531,11 @@ class Game:
         if item_type in TONICS:
             tonic = TONICS[item_type]
             # Врождённая пассивка Шэдоу: временные улучшения длятся дольше
-            self.player.tonic_timers[item_type] = tonic.seconds + self.player.temp_duration_bonus()
-            self.particle_manager.add_message(t('TONIC_' + item_type, tonic.bonus, tonic.seconds), tonic.color)
+            duration = tonic.seconds + self.player.temp_duration_bonus()
+            self.player.tonic_timers[item_type] = duration
+            self.particle_manager.add_message(t('TONIC_' + item_type, tonic.bonus, int(duration)), tonic.color)
         elif item_type == "heal":
-            heal_amount = HEAL_AMOUNT * self.player.get_heal_effectiveness()
-            self.player.heal(heal_amount)
+            self.player.heal(HEAL_AMOUNT)
             self.particle_manager.spawn_heal_particles(
                 self.player.x, self.player.y
             )
@@ -2440,10 +2557,13 @@ class Game:
                 # Боссу — фиксированный урон вместо убийства
                 if getattr(enemy, 'is_boss', False):
                     boss_damage = enemy.max_hp * 0.1
-                    enemy.take_damage(boss_damage)
+                    boss_killed = enemy.take_damage(boss_damage)
+                    self.player.damage_dealt += boss_damage
                     self.particle_manager.add_damage_number(
                         enemy.x, enemy.y, int(boss_damage), color=ORANGE
                     )
+                    if boss_killed:
+                        self.on_enemy_killed(enemy)
                     continue
 
                 if self.camera.is_visible(enemy.x, enemy.y, margin=50):
@@ -2459,7 +2579,13 @@ class Game:
                         enemy.x, enemy.y, enemy.color
                     )
 
+            prev_kills = self.player.enemies_killed
             self.player.enemies_killed += killed_count
+            heal_per_50 = self.player.stats.get("heal_on_kills", 0)
+            crossed = (self.player.enemies_killed // 50) - (prev_kills // 50)
+            if heal_per_50 > 0 and crossed > 0:
+                self.player.heal(heal_per_50 * crossed)
+                self.particle_manager.spawn_heal_particles(self.player.x, self.player.y, count=6)
             self.particle_manager.spawn_bomb_explosion(
                 self.player.x, self.player.y, self.camera
             )
@@ -2507,6 +2633,7 @@ class Game:
 
             if dist < aura_radius + enemy.size:
                 killed = enemy.take_damage(damage_this_frame)
+                self.player.damage_dealt += damage_this_frame
 
                 # Периодические частицы
                 if random.random() < 0.05:
@@ -2518,16 +2645,19 @@ class Game:
                     self.on_enemy_killed(enemy)
 
     # ================================================================
-    # АУРА ЗАМЕДЛЕНИЯ
+    # АУРА ЗАМЕДЛЕНИЯ И ЗАМЕДЛЕНИЕ ВРЕМЕНИ (Time Warp)
     # ================================================================
     def apply_aura_slow(self, dt):
-        """Замедление врагов рядом с игроком"""
+        """Замедление врагов рядом с игроком (Аура холода + Замедление Времени)"""
         slow_percent = self.player.stats["aura_slow"]
-        if slow_percent <= 0:
+        tw_level = self.player.stats.get("time_warp", 0)
+        if slow_percent <= 0 and tw_level <= 0:
             return
 
-        slow_radius = 100
-        slow_factor = 1.0 - min(0.8, slow_percent / 100)
+        aura_radius = 100
+        aura_factor = 1.0 - min(0.8, slow_percent / 100) if slow_percent > 0 else 1.0
+        tw_radius = 120 + tw_level * 30
+        tw_factor = 1.0 - min(0.75, tw_level * 0.25) if tw_level > 0 else 1.0
 
         for enemy in self.enemies:
             if not enemy.alive:
@@ -2537,9 +2667,13 @@ class Game:
             dy = enemy.y - self.player.y
             dist = math.sqrt(dx * dx + dy * dy)
 
-            if dist < slow_radius + enemy.size:
-                enemy.velocity_x *= slow_factor
-                enemy.velocity_y *= slow_factor
+            factor = 1.0
+            if slow_percent > 0 and dist < aura_radius + enemy.size:
+                factor *= aura_factor
+            if tw_level > 0 and dist < tw_radius + enemy.size:
+                factor *= tw_factor
+            if factor < 1.0:
+                enemy.slow_factor = max(0.15, enemy.slow_factor * factor)
 
     # ================================================================
     # ДЕСПАВН ДАЛЁКИХ ОБЪЕКТОВ

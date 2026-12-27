@@ -77,11 +77,18 @@ class Camera:
         # Обновить shake
         if self.shake_timer > 0:
             self.shake_timer -= dt
-            progress = max(0, self.shake_timer / self.shake_duration) if self.shake_duration > 0 else 0
-            current_intensity = self.shake_intensity * progress
-            self.shake_offset_x = random.uniform(-current_intensity, current_intensity)
-            self.shake_offset_y = random.uniform(-current_intensity, current_intensity)
+            if self.shake_timer <= 0:
+                self.shake_timer = 0
+                self.shake_intensity = 0
+                self.shake_offset_x = 0
+                self.shake_offset_y = 0
+            else:
+                progress = max(0, self.shake_timer / self.shake_duration) if self.shake_duration > 0 else 0
+                current_intensity = self.shake_intensity * progress
+                self.shake_offset_x = random.uniform(-current_intensity, current_intensity)
+                self.shake_offset_y = random.uniform(-current_intensity, current_intensity)
         else:
+            self.shake_intensity = 0
             self.shake_offset_x = 0
             self.shake_offset_y = 0
 
@@ -100,9 +107,14 @@ class Camera:
         """Добавить тряску камеры с настраиваемой длительностью"""
         if not self.shake_enabled:
             return
-        self.shake_intensity = max(self.shake_intensity, intensity)
-        self.shake_timer = duration
-        self.shake_duration = duration
+        if self.shake_timer > 0:
+            self.shake_intensity = max(self.shake_intensity, intensity)
+            self.shake_timer = max(self.shake_timer, duration)
+            self.shake_duration = max(self.shake_duration, self.shake_timer)
+        else:
+            self.shake_intensity = intensity
+            self.shake_timer = duration
+            self.shake_duration = duration
 
     def start_flash(self, color=(255, 255, 255), duration=0.15):
         """Запустить вспышку экрана (для крит/мега-удар/смерть босса)"""
