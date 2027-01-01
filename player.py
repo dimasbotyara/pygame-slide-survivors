@@ -410,8 +410,11 @@ class Player:
 
         self.slide_max_charges = self.get_slide_max_charges()
 
-        # Пассивная регенерация: 1 HP/сек по умолчанию + бонусы улучшений
-        self.hp = min(self.hp + (PLAYER_BASE_HP_REGEN + self.stats["hp_regen"]) * dt, self.max_hp)
+        # Пассивная регенерация: 1 HP/сек по умолчанию + бонусы улучшений.
+        # Мёртвый игрок (hp == 0) не должен оживать от регена: иначе проверка
+        # смерти в конце кадра пропускается и забег никогда не завершается.
+        if self.hp > 0:
+            self.hp = min(self.hp + (PLAYER_BASE_HP_REGEN + self.stats["hp_regen"]) * dt, self.max_hp)
 
         # Таймеры
         for attr in ['invincible_timer', 'slide_invincible_after_timer',
