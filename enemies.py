@@ -162,8 +162,6 @@ class Enemy:
             elif dist < 200:
                 should_move = False
 
-        self.speed = current_speed
-
         if self.archetype == "skirmisher" and dist > self.strike_radius:
             # Weave across the approach rather than running straight at the hero.
             angle = math.sin(self.anim_timer * 3) * 0.95
@@ -662,8 +660,6 @@ class Boss(Enemy):
         if getattr(camera, "culling_enabled", True) and (sx < -100 or sx > SCREEN_WIDTH + 100 or sy < -100 or sy > SCREEN_HEIGHT + 100):
             return
 
-        color = WHITE if self.flash_timer > 0 else self.color
-
         # Тень
         shadow_s = pygame.Surface((self.size * 3, 12), pygame.SRCALPHA)
         pygame.draw.ellipse(shadow_s, (0, 0, 0, 50), (0, 0, self.size * 3, 12))
@@ -682,8 +678,8 @@ class Boss(Enemy):
             for i in range(4 if self.variant in ('boss_storm', 'boss_grove') else 3):
                 a = self.anim_timer * (1.5 if self.variant == 'boss_storm' else .6) + i * math.tau / (4 if self.variant in ('boss_storm', 'boss_grove') else 3)
                 x, y = sx + int(math.cos(a)* (50+pulse)), sy + int(math.sin(a)*(50+pulse))
-                color = BOSS_VARIANTS[self.variant]['glow']
-                pygame.draw.polygon(screen, color, [(x,y-9),(x+7,y),(x,y+9),(x-7,y)])
+                silhouette_color = BOSS_VARIANTS[self.variant]['glow']
+                pygame.draw.polygon(screen, silhouette_color, [(x,y-9),(x+7,y),(x,y+9),(x-7,y)])
         # Armoured void sentinel: horns, layered plates and a glowing core.
         dark = (35, 24, 51)
         armor = BOSS_VARIANTS[self.variant]["color"] if not self.is_enraged else (150, 50, 73)
@@ -770,7 +766,9 @@ class Boss(Enemy):
 
         screen.blit(arena_s, (0, 0))
 
-        # Индикаторы на стене (точки)
+        # Индикаторы на стене (точки) — пульсируют через dot_alpha
+        dot_s = pygame.Surface((7, 7), pygame.SRCALPHA)
+        pygame.draw.circle(dot_s, (200, 100, 255), (3, 3), 3)
         num_dots = 24
         for i in range(num_dots):
             angle = (i / num_dots) * math.pi * 2 + self.anim_timer * 0.5
@@ -778,7 +776,8 @@ class Boss(Enemy):
             dy = cy + int(math.sin(angle) * r)
             dot_alpha = int(150 + 100 * math.sin(self.anim_timer * 3 + i))
             dot_alpha = max(50, min(255, dot_alpha))
-            pygame.draw.circle(screen, (200, 100, 255), (dx, dy), 3)
+            dot_s.set_alpha(dot_alpha)
+            screen.blit(dot_s, (dx - 3, dy - 3))
 
 
 class EnemyProjectile:

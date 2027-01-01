@@ -440,6 +440,24 @@ class BugfixTests(unittest.TestCase):
         self.assertEqual(g.player.hero_data, HEROES['brawler'])
         self.assertEqual(g.player.get_max_hp(), HEROES['brawler']['base_hp'])
 
+    def test_dead_player_stays_dead_despite_passive_regen(self):
+        # A killing blow floors hp to 0. Passive regen (1 HP/s base) must not
+        # resurrect the player, otherwise the end-of-frame death check can be
+        # skipped (e.g. pausing on the very frame of death) and the run never
+        # finishes.
+        p = self.game.player
+        p.take_damage(p.hp + p.shield_hp + 10**6)
+        self.assertEqual(p.hp, 0)
+        self.assertFalse(p.is_alive())
+
+        p.update(1.0, pygame.key.get_pressed(), (0, 0), self.game.camera)
+        self.assertEqual(p.hp, 0)
+        self.assertFalse(p.is_alive())
+
+        # A full frame after death must still finish the run.
+        self.game.update_playing(1 / 60, [])
+        self.assertEqual(self.game.state, 'game_over')
+
 
 if __name__ == '__main__':
     unittest.main()
