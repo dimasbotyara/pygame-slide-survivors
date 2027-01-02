@@ -2,4 +2,4 @@
 
 APP_NAME = "Slide Survivors"
 APP_ID = "slide-survivors"
-__version__ = "1.0.0"
+__version__ = "1.0.1"
